@@ -1,0 +1,230 @@
+<?php
+/**
+ * Graph'in SEO Bridge — Page d'administration.
+ * Réglages → SEO Bridge : gestion de la clé d'API directement dans l'interface
+ * (générer / coller / révoquer), statut, compteurs, endpoints, shortcode.
+ * La clé est stockée chiffrée (AES-256-GCM, clé dérivée des salts WordPress).
+ * Si GRAPHIN_SEO_BRIDGE_KEY est définie dans wp-config.php, elle reste
+ * prioritaire et la gestion via l'interface est désactivée.
+ */
+
+if (!defined('ABSPATH')) {
+    exit;
+}
+
+final class GSB_Admin
+{
+    const PAGE_SLUG    = 'graphin-seo-bridge';
+    const NONCE_ACTION = 'gsb_key_action';
+
+    public static function init()
+    {
+        add_action('admin_menu', [__CLASS__, 'register_page']);
+        add_action('admin_init', [__CLASS__, 'handle_actions']);
+    }
+
+    public static function register_page()
+    {
+        add_options_page(
+            "Graph'in SEO Bridge",
+            'SEO Bridge',
+            'manage_options',
+            self::PAGE_SLUG,
+            [__CLASS__, 'render_page']
+        );
+    }
+
+    /* ── Traitement des actions du formulaire ── */
+
+    public static function handle_actions()
+    {
+        if (!isset($_POST['gsb_action']) || !current_user_can('manage_options')) {
+            return;
+        }
+        check_admin_referer(self::NONCE_ACTION);
+
+        $action   = sanitize_key(wp_unslash($_POST['gsb_action']));
+        $redirect = admin_url('options-general.php?page=' . self::PAGE_SLUG);
+
+        switch ($action) {
+            case 'generate':
+                $key = GSB_Helpers::generate_key();
+                GSB_Helpers::store_key($key);
+                /* Affichage une seule fois, pour l'utilisateur courant, 5 minutes max. */
+                set_transient('gsb_new_key_' . get_current_user_id(), $key, 5 * MINUTE_IN_SECONDS);
+                $redirect = add_query_arg('gsb_msg', 'generated', $redirect);
+                break;
+
+            case 'save':
+                $key = isset($_POST['gsb_key']) ? trim((string) wp_unslash($_POST['gsb_key'])) : '';
+                if (!preg_match('/^\S{32,128}$/', $key)) {
+                    $redirect = add_query_arg('gsb_msg', 'invalid', $redirect);
+                    break;
+                }
+                GSB_Helpers::store_key($key);
+                $redirect = add_query_arg('gsb_msg', 'saved', $redirect);
+                break;
+
+            case 'revoke':
+                GSB_Helpers::delete_key();
+                delete_transient('gsb_new_key_' . get_current_user_id());
+                $redirect = add_query_arg('gsb_msg', 'revoked', $redirect);
+                break;
+        }
+
+        wp_safe_redirect($redirect);
+        exit;
+    }
+
+    /* ── Rendu ── */
+
+    public static function render_page()
+    {
+        if (!current_user_can('manage_options')) {
+            return;
+        }
+
+        $constant_key = GSB_Helpers::has_constant_key();
+        $stored_key   = GSB_Helpers::get_stored_key();
+        $active_key   = GSB_Helpers::get_active_key();
+        $new_key      = get_transient('gsb_new_key_' . get_current_user_id());
+        if ($new_key) {
+            delete_transient('gsb_new_key_' . get_current_user_id());
+        }
+
+        $noindexed    = count(GSB_Noindex::noindexed_ids());
+        $jsonld_pages = GSB_Jsonld::pages_with_jsonld_count();
+        $jsonld_glob  = count(GSB_Jsonld::get_global());
+        $faq_pages    = GSB_Faq::pages_with_faq_count();
+        $rest_base    = esc_url(rest_url(GSB_REST_NS));
+        $msg          = isset($_GET['gsb_msg']) ? sanitize_key(wp_unslash($_GET['gsb_msg'])) : '';
+        ?>
+        <div class="wrap">
+            <h1>Graph'in SEO Bridge <small style="font-weight:normal;color:#808080;">v<?php echo esc_html(GSB_VERSION); ?></small></h1>
+
+            <?php if ('saved' === $msg) : ?>
+                <div class="notice notice-success is-dismissible"><p>Clé enregistrée (chiffrée en base).</p></div>
+            <?php elseif ('revoked' === $msg) : ?>
+                <div class="notice notice-success is-dismissible"><p>Clé révoquée. Les appels de la plateforme seront refusés jusqu'à l'enregistrement d'une nouvelle clé.</p></div>
+            <?php elseif ('invalid' === $msg) : ?>
+                <div class="notice notice-error is-dismissible"><p>Clé invalide : 32 à 128 caractères, sans espace.</p></div>
+            <?php endif; ?>
+
+            <?php if ($new_key) : ?>
+                <div class="notice notice-success" style="padding:14px 16px;">
+                    <p style="margin:0 0 6px;"><strong>Nouvelle clé générée.</strong> Copiez-la maintenant et collez-la dans la plateforme Graph'in — elle ne sera plus jamais affichée en clair :</p>
+                    <input type="text" readonly value="<?php echo esc_attr($new_key); ?>" onclick="this.select();" style="width:100%;max-width:640px;font-family:monospace;font-size:13px;padding:6px 8px;">
+                </div>
+            <?php endif; ?>
+
+            <h2 class="title">Clé d'API</h2>
+            <?php if ($constant_key) : ?>
+                <p>
+                    <span style="color:#00a199;font-weight:600;">&#10004; Définie dans wp-config.php</span>
+                    — cette constante est prioritaire : la gestion via cette page est désactivée.
+                    Supprimez la ligne <code>define('GRAPHIN_SEO_BRIDGE_KEY', …);</code> pour gérer la clé ici.
+                </p>
+            <?php else : ?>
+                <table class="form-table" style="max-width:720px;">
+                    <tr>
+                        <th scope="row">Statut</th>
+                        <td>
+                            <?php if ($stored_key !== '') : ?>
+                                <span style="color:#00a199;font-weight:600;">&#10004; Configurée</span>
+                                <code style="margin-left:8px;"><?php echo esc_html(substr($stored_key, 0, 6) . '…' . substr($stored_key, -4)); ?></code>
+                            <?php else : ?>
+                                <span style="color:#e73e4f;font-weight:600;">&#10008; Aucune clé</span>
+                                — générez-en une ci-dessous ou collez celle fournie par la plateforme.
+                            <?php endif; ?>
+                        </td>
+                    </tr>
+                </table>
+
+                <form method="post" style="margin:0 0 10px;">
+                    <?php wp_nonce_field(self::NONCE_ACTION); ?>
+                    <input type="hidden" name="gsb_action" value="generate">
+                    <?php submit_button($stored_key !== '' ? 'Régénérer une clé' : 'Générer une clé', 'primary', 'submit', false); ?>
+                    <span class="description" style="margin-left:8px;">Crée une clé aléatoire de 64 caractères, affichée une seule fois.</span>
+                </form>
+
+                <form method="post" style="margin:0 0 10px;">
+                    <?php wp_nonce_field(self::NONCE_ACTION); ?>
+                    <input type="hidden" name="gsb_action" value="save">
+                    <input type="text" name="gsb_key" placeholder="…ou coller une clé existante" autocomplete="off" style="width:420px;max-width:100%;font-family:monospace;">
+                    <?php submit_button('Enregistrer', 'secondary', 'submit', false); ?>
+                </form>
+
+                <?php if ($stored_key !== '') : ?>
+                    <form method="post" onsubmit="return confirm('Révoquer la clé ? Les appels de la plateforme seront refusés.');">
+                        <?php wp_nonce_field(self::NONCE_ACTION); ?>
+                        <input type="hidden" name="gsb_action" value="revoke">
+                        <?php submit_button('Révoquer la clé', 'delete', 'submit', false); ?>
+                    </form>
+                <?php endif; ?>
+            <?php endif; ?>
+
+            <h2 class="title">Statut</h2>
+            <table class="widefat striped" style="max-width:720px;">
+                <tbody>
+                    <tr>
+                        <td><strong>Authentification</strong></td>
+                        <td>
+                            <?php if ($active_key !== '') : ?>
+                                <span style="color:#00a199;font-weight:600;">&#10004; Active</span>
+                                (<?php echo $constant_key ? 'wp-config.php' : 'clé enregistrée, chiffrée AES-256-GCM'; ?>)
+                            <?php else : ?>
+                                <span style="color:#e73e4f;font-weight:600;">&#10008; Inactive</span> — aucune clé configurée
+                            <?php endif; ?>
+                        </td>
+                    </tr>
+                    <tr><td><strong>Contenus en noindex</strong></td><td><?php echo (int) $noindexed; ?></td></tr>
+                    <tr><td><strong>Blocs JSON-LD globaux</strong></td><td><?php echo (int) $jsonld_glob; ?></td></tr>
+                    <tr><td><strong>Pages avec JSON-LD dédié</strong></td><td><?php echo (int) $jsonld_pages; ?></td></tr>
+                    <tr><td><strong>Pages avec FAQ</strong></td><td><?php echo (int) $faq_pages; ?></td></tr>
+                </tbody>
+            </table>
+
+            <h2 class="title">Endpoints REST</h2>
+            <p>Base : <code><?php echo $rest_base; ?></code> — auth via header <code>X-Graphin-Key</code>.</p>
+            <table class="widefat striped" style="max-width:720px;">
+                <thead><tr><th>Route</th><th>Méthodes</th><th>Rôle</th></tr></thead>
+                <tbody>
+                    <tr><td><code>/robots</code>, <code>/robots/&lt;id&gt;</code>, <code>/robots/bulk</code></td><td>GET · POST</td><td>Noindex (unitaire, liste, lot de 200 max)</td></tr>
+                    <tr><td><code>/jsonld/global</code></td><td>GET · POST</td><td>Blocs JSON-LD site-wide (ex. LocalBusiness)</td></tr>
+                    <tr><td><code>/jsonld</code>, <code>/jsonld/&lt;id&gt;</code></td><td>GET · POST</td><td>Blocs JSON-LD propres à une page</td></tr>
+                    <tr><td><code>/faq</code>, <code>/faq/&lt;id&gt;</code></td><td>GET · POST</td><td>FAQ d'une page (accordéon + FAQPage JSON-LD synchrones). Paramètre <code>placement</code> : <code>manual</code> (défaut) ou <code>append</code> (insertion automatique).</td></tr>
+                </tbody>
+            </table>
+
+            <h2 class="title">Intégrations FAQ</h2>
+            <p>Une seule donnée poussée par l'API, quatre façons de l'afficher — le client choisit celle qui correspond à son builder, sans jamais perdre la FAQ en changeant de méthode :</p>
+            <table class="widefat striped" style="max-width:720px;">
+                <thead><tr><th>Méthode</th><th>Détail</th></tr></thead>
+                <tbody>
+                    <tr>
+                        <td><strong>Bloc Gutenberg</strong></td>
+                        <td>« FAQ Graph'in » dans l'inserteur de blocs, aperçu live dans l'éditeur, réglage de l'ID de contenu en barre latérale.</td>
+                    </tr>
+                    <tr>
+                        <td><strong>Widget Elementor</strong></td>
+                        <td>« FAQ Graph'in » dans le panneau Elementor (catégorie Général), rendu avec les classes <code>.elementor-accordion</code> natives.</td>
+                    </tr>
+                    <tr>
+                        <td><strong>Module Divi</strong></td>
+                        <td>Shortcode <code>[graphin_faq style='divi']</code> — génère un <code>et_pb_accordion</code> natif.</td>
+                    </tr>
+                    <tr>
+                        <td><strong>Shortcode universel</strong></td>
+                        <td><code>[graphin_faq]</code> à placer une fois dans la page (onglet Texte). Rendu autonome <code>&lt;details&gt;/&lt;summary&gt;</code>, zéro JS, couleurs via <code>--graphin-faq-accent</code> / <code>--graphin-faq-border</code>. Variante <code>[graphin_faq style='enfold']</code> pour un accordéon Enfold natif.</td>
+                    </tr>
+                    <tr>
+                        <td><strong>Insertion automatique</strong></td>
+                        <td>Si l'agent pousse la FAQ avec <code>"placement":"append"</code>, elle est ajoutée en fin de contenu sans aucune action manuelle sur la page.</td>
+                    </tr>
+                </tbody>
+            </table>
+            <p>Dans tous les cas, les questions/réponses se mettent à jour uniquement via l'API — le JSON-LD <code>FAQPage</code> suit automatiquement.</p>
+        </div>
+        <?php
+    }
+}

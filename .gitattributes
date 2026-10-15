@@ -1,2 +1,7 @@
 # Auto detect text files and perform LF normalization
 * text=auto
+
+# Fichiers exclus du zip distribué aux sites
+.github        export-ignore
+.gitignore     export-ignore
+.gitattributes export-ignore

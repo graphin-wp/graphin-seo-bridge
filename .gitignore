@@ -1,0 +1,6 @@
+.DS_Store
+__MACOSX/
+*.zip
+.idea/
+.vscode/
+node_modules/

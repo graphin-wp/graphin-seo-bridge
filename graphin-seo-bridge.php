@@ -1,0 +1,49 @@
+<?php
+/**
+ * Plugin Name:       Graph'in SEO Bridge
+ * Description:       Pont REST entre la plateforme SEO/GEO Graph'in et WordPress. Noindex, injection JSON-LD (par page et site-wide) et FAQ multi-builder (bloc Gutenberg natif, widget Elementor natif, module Divi, shortcode accordéon universel + FAQPage JSON-LD synchrone, insertion automatique en fin de contenu) — sans dépendance à Yoast, Rank Math ou WPCode.
+ * Version:           0.4.0
+ * Author:            Graph'in
+ * Author URI:        https://www.graph-in.fr
+ * Requires at least: 5.7
+ * Requires PHP:      7.4
+ * License:           GPL-2.0+
+ * Text Domain:       graphin-seo-bridge
+ */
+
+if (!defined('ABSPATH')) {
+    exit;
+}
+
+define('GSB_VERSION', '0.4.0');
+define('GSB_PATH', plugin_dir_path(__FILE__));
+define('GSB_URL', plugin_dir_url(__FILE__));
+define('GSB_REST_NS', 'graphin-seo/v1');
+
+/* ── Chargement ────────────────────────────────────────────────────────── */
+
+require_once GSB_PATH . 'includes/class-gsb-helpers.php';
+require_once GSB_PATH . 'includes/class-gsb-rest.php';
+require_once GSB_PATH . 'modules/class-gsb-noindex.php';
+require_once GSB_PATH . 'modules/class-gsb-jsonld.php';
+require_once GSB_PATH . 'modules/class-gsb-faq.php';
+
+if (is_admin()) {
+    require_once GSB_PATH . 'admin/class-gsb-admin.php';
+    GSB_Admin::init();
+}
+
+GSB_Noindex::init();
+GSB_Jsonld::init();
+GSB_Faq::init();
+GSB_Rest::init();
+
+/**
+ * À l'activation : purge OPcache (pattern Agent-Ready — OVH/LiteSpeed
+ * servent parfois une version en cache des fichiers fraîchement déposés).
+ */
+register_activation_hook(__FILE__, static function () {
+    if (function_exists('opcache_reset')) {
+        @opcache_reset();
+    }
+});
