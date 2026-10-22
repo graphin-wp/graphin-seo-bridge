@@ -1,10 +1,11 @@
 # Graph'in SEO Bridge
 
-Pont REST entre la plateforme SEO/GEO Graph'in et WordPress. Trois métiers, zéro dépendance à Yoast, Rank Math ou WPCode :
+Pont REST entre la plateforme SEO/GEO Graph'in et WordPress. Quatre métiers, zéro dépendance à Yoast, Rank Math ou WPCode :
 
-1. **Noindex** — balise meta robots (API `wp_robots` du core, WP 5.7+), en-tête HTTP `X-Robots-Tag` en renfort, exclusion automatique des sitemaps (core WordPress + Yoast si présent, via son filtre public, sans en dépendre).
-2. **JSON-LD** — injection de blocs schema.org dans le `<head>`, en global (ex. `LocalBusiness` site-wide) ou scoped par page. Chaque bloc dans son propre `<script type="application/ld+json">`, jamais fusionnés.
-3. **FAQ multi-builder** — une seule source de vérité (les Q/R poussées par l'agent) qui produit plusieurs rendus toujours synchrones avec le `FAQPage` JSON-LD injecté automatiquement dans le `<head>` : bloc Gutenberg natif (aperçu live), widget Elementor natif (`.elementor-accordion`), module Divi (`et_pb_accordion`), shortcode universel `[graphin_faq]`, et insertion automatique en fin de contenu (`placement: "append"`) pour un affichage sans intervention humaine.
+1. **Meta** — balise `<title>`, meta description, Open Graph et Twitter Card. Saisie dans l'encadré « SEO Graph'in » de l'éditeur ou par l'API ; valeurs automatiques sinon (titre du contenu, extrait ou début du texte, image à la une, image de partage par défaut). Si Yoast SEO ou Rank Math est actif, SEO Bridge prend la priorité sur ces balises (le reste de ces extensions continue de fonctionner).
+2. **Noindex** — balise meta robots (API `wp_robots` du core, WP 5.7+), en-tête HTTP `X-Robots-Tag` en renfort, exclusion automatique des sitemaps (core WordPress + Yoast si présent, via son filtre public, sans en dépendre).
+3. **JSON-LD** — injection de blocs schema.org dans le `<head>`, en global (ex. `LocalBusiness` site-wide) ou scoped par page. Chaque bloc dans son propre `<script type="application/ld+json">`, jamais fusionnés.
+4. **FAQ multi-builder** — une seule source de vérité (les Q/R poussées par l'agent) qui produit plusieurs rendus toujours synchrones avec le `FAQPage` JSON-LD injecté automatiquement dans le `<head>` : bloc Gutenberg natif (aperçu live), widget Elementor natif (`.elementor-accordion`), module Divi (`et_pb_accordion`), shortcode universel `[graphin_faq]`, et insertion automatique en fin de contenu (`placement: "append"`) pour un affichage sans intervention humaine.
 
 ## Structure
 
@@ -15,11 +16,13 @@ graphin-seo-bridge/
 │   └── class-gsb-admin.php           # Page Réglages → SEO Bridge (lecture seule)
 ├── assets/
 │   └── js/
-│       └── faq-block.js              # Éditeur du bloc Gutenberg (vanilla JS, sans build)
+│       ├── faq-block.js              # Éditeur du bloc Gutenberg (vanilla JS, sans build)
+│       └── meta-box.js               # Encadré « SEO Graph'in » : compteurs, aperçu Google, image
 ├── includes/
 │   ├── class-gsb-helpers.php         # Auth, résolution id/url, validation, formatage
 │   └── class-gsb-rest.php            # Routes REST + callbacks
 ├── modules/
+│   ├── class-gsb-meta.php            # Titre, meta description, Open Graph, Twitter, encadré d'édition
 │   ├── class-gsb-noindex.php         # wp_robots, X-Robots-Tag, sitemaps
 │   ├── class-gsb-jsonld.php          # Impression wp_head + stockage des blocs
 │   ├── class-gsb-faq.php             # Stockage, shortcode, bloc Gutenberg, auto-append
@@ -42,6 +45,17 @@ Toutes les routes acceptent :
 - un utilisateur WordPress avec la capacité `edit_others_posts` (Application Passwords).
 
 ## Endpoints REST — `wp-json/graphin-seo/v1`
+
+### Meta
+
+| Route | Méthode | Corps / retour |
+|---|---|---|
+| `/meta/<id>` | GET | Valeurs saisies (`saved`) et valeurs réellement imprimées (`rendered`) |
+| `/meta` | POST | `{ "id": 123 \| "url": "…", "title": "…", "description": "…", "image_id": 456 \| "image_url": "…" }` — chaque champ est facultatif, une valeur vide l'efface |
+| `/meta/bulk` | POST | `{ "items": [ { "id": 123, "title": "…", "description": "…" } ] }` — max 200/appel |
+| `/meta/default-image` | GET · POST | `{ "image_id": 456 \| "image_url": "…" }` — image de partage par défaut du site |
+
+Titre limité à 70 caractères, description à 320 (viser 50-60 et 140-155).
 
 ### Noindex
 

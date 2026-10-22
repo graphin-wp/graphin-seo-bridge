@@ -1,8 +1,8 @@
 <?php
 /**
  * Plugin Name:       Graph'in SEO Bridge
- * Description:       Pont REST entre la plateforme SEO/GEO Graph'in et WordPress. Noindex, injection JSON-LD (par page et site-wide) et FAQ multi-builder (bloc Gutenberg natif, widget Elementor natif, module Divi, shortcode accordéon universel + FAQPage JSON-LD synchrone, insertion automatique en fin de contenu) — sans dépendance à Yoast, Rank Math ou WPCode.
- * Version:           0.4.0
+ * Description:       Pont REST entre la plateforme SEO/GEO Graph'in et WordPress. Titre et meta SEO, Open Graph, noindex, injection JSON-LD (par page et site-wide) et FAQ multi-builder (bloc Gutenberg natif, widget Elementor natif, module Divi, shortcode accordéon universel + FAQPage JSON-LD synchrone, insertion automatique en fin de contenu) — sans dépendance à Yoast, Rank Math ou WPCode.
+ * Version:           0.5.0
  * Author:            Graph'in
  * Author URI:        https://www.graph-in.fr
  * Requires at least: 5.7
@@ -15,7 +15,7 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
-define('GSB_VERSION', '0.4.0');
+define('GSB_VERSION', '0.5.0');
 define('GSB_PATH', plugin_dir_path(__FILE__));
 define('GSB_URL', plugin_dir_url(__FILE__));
 define('GSB_REST_NS', 'graphin-seo/v1');
@@ -27,6 +27,7 @@ require_once GSB_PATH . 'includes/class-gsb-rest.php';
 require_once GSB_PATH . 'modules/class-gsb-noindex.php';
 require_once GSB_PATH . 'modules/class-gsb-jsonld.php';
 require_once GSB_PATH . 'modules/class-gsb-faq.php';
+require_once GSB_PATH . 'modules/class-gsb-meta.php';
 
 if (is_admin()) {
     require_once GSB_PATH . 'admin/class-gsb-admin.php';
@@ -36,6 +37,7 @@ if (is_admin()) {
 GSB_Noindex::init();
 GSB_Jsonld::init();
 GSB_Faq::init();
+GSB_Meta::init();
 GSB_Rest::init();
 
 /**

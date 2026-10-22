@@ -21,6 +21,14 @@ final class GSB_Admin
     {
         add_action('admin_menu', [__CLASS__, 'register_page']);
         add_action('admin_init', [__CLASS__, 'handle_actions']);
+        add_action('admin_enqueue_scripts', [__CLASS__, 'enqueue']);
+    }
+
+    public static function enqueue($hook)
+    {
+        if ('settings_page_' . self::PAGE_SLUG === $hook) {
+            wp_enqueue_media();
+        }
     }
 
     public static function register_page()
@@ -65,6 +73,12 @@ final class GSB_Admin
                 $redirect = add_query_arg('gsb_msg', 'saved', $redirect);
                 break;
 
+            case 'default_image':
+                $id = isset($_POST['gsb_default_image']) ? (int) $_POST['gsb_default_image'] : 0;
+                GSB_Meta::set_default_image_id($id);
+                $redirect = add_query_arg('gsb_msg', 'image', $redirect);
+                break;
+
             case 'revoke':
                 GSB_Helpers::delete_key();
                 delete_transient('gsb_new_key_' . get_current_user_id());
@@ -96,6 +110,10 @@ final class GSB_Admin
         $jsonld_pages = GSB_Jsonld::pages_with_jsonld_count();
         $jsonld_glob  = count(GSB_Jsonld::get_global());
         $faq_pages    = GSB_Faq::pages_with_faq_count();
+        $meta_pages   = GSB_Meta::pages_with_meta_count();
+        $default_img  = GSB_Meta::get_default_image_id();
+        $default_src  = $default_img ? wp_get_attachment_image_src($default_img, 'medium') : false;
+        $competitor   = defined('WPSEO_VERSION') ? 'Yoast SEO' : ((defined('RANK_MATH_VERSION') || class_exists('RankMath')) ? 'Rank Math' : '');
         $rest_base    = esc_url(rest_url(GSB_REST_NS));
         $msg          = isset($_GET['gsb_msg']) ? sanitize_key(wp_unslash($_GET['gsb_msg'])) : '';
         ?>
@@ -106,6 +124,8 @@ final class GSB_Admin
                 <div class="notice notice-success is-dismissible"><p>Clé enregistrée (chiffrée en base).</p></div>
             <?php elseif ('revoked' === $msg) : ?>
                 <div class="notice notice-success is-dismissible"><p>Clé révoquée. Les appels de la plateforme seront refusés jusqu'à l'enregistrement d'une nouvelle clé.</p></div>
+            <?php elseif ('image' === $msg) : ?>
+                <div class="notice notice-success is-dismissible"><p>Image de partage par défaut enregistrée.</p></div>
             <?php elseif ('invalid' === $msg) : ?>
                 <div class="notice notice-error is-dismissible"><p>Clé invalide : 32 à 128 caractères, sans espace.</p></div>
             <?php endif; ?>
@@ -181,8 +201,49 @@ final class GSB_Admin
                     <tr><td><strong>Blocs JSON-LD globaux</strong></td><td><?php echo (int) $jsonld_glob; ?></td></tr>
                     <tr><td><strong>Pages avec JSON-LD dédié</strong></td><td><?php echo (int) $jsonld_pages; ?></td></tr>
                     <tr><td><strong>Pages avec FAQ</strong></td><td><?php echo (int) $faq_pages; ?></td></tr>
+                    <tr><td><strong>Contenus avec meta saisies</strong></td><td><?php echo (int) $meta_pages; ?> <span class="description">(les autres reçoivent des valeurs automatiques)</span></td></tr>
+                    <tr><td><strong>Extension SEO concurrente</strong></td><td><?php echo $competitor ? esc_html($competitor) . ' détectée : SEO Bridge prend la priorité sur le titre, la description, Open Graph et Twitter.' : 'Aucune'; ?></td></tr>
                 </tbody>
             </table>
+
+            <h2 class="title">Partage sur les réseaux</h2>
+            <p>Image utilisée quand un contenu n'a ni image de partage ni image à la une. Format conseillé : 1200 × 630 px.</p>
+            <form method="post" style="margin:0 0 10px;">
+                <?php wp_nonce_field(self::NONCE_ACTION); ?>
+                <input type="hidden" name="gsb_action" value="default_image">
+                <input type="hidden" id="gsb_default_image" name="gsb_default_image" value="<?php echo (int) $default_img; ?>">
+                <div id="gsb_default_image_preview" style="margin:0 0 8px;">
+                    <?php if ($default_src) : ?><img src="<?php echo esc_url($default_src[0]); ?>" alt="" style="max-width:300px;height:auto;display:block;"><?php endif; ?>
+                </div>
+                <button type="button" class="button" id="gsb_default_image_pick">Choisir une image</button>
+                <button type="button" class="button-link-delete" id="gsb_default_image_clear" style="margin:0 8px;<?php echo $default_src ? '' : 'display:none;'; ?>">Retirer</button>
+                <?php submit_button('Enregistrer', 'primary', 'submit', false); ?>
+            </form>
+            <script>
+            jQuery(function ($) {
+                var frame;
+                $('#gsb_default_image_pick').on('click', function (e) {
+                    e.preventDefault();
+                    if (!frame) {
+                        frame = wp.media({ title: 'Image de partage par défaut', button: { text: 'Utiliser cette image' }, library: { type: 'image' }, multiple: false });
+                        frame.on('select', function () {
+                            var att = frame.state().get('selection').first().toJSON();
+                            var url = (att.sizes && att.sizes.medium) ? att.sizes.medium.url : att.url;
+                            $('#gsb_default_image').val(att.id);
+                            $('#gsb_default_image_preview').html($('<img>', { src: url, alt: '', css: { maxWidth: '300px', height: 'auto', display: 'block' } }));
+                            $('#gsb_default_image_clear').show();
+                        });
+                    }
+                    frame.open();
+                });
+                $('#gsb_default_image_clear').on('click', function (e) {
+                    e.preventDefault();
+                    $('#gsb_default_image').val('0');
+                    $('#gsb_default_image_preview').empty();
+                    $(this).hide();
+                });
+            });
+            </script>
 
             <h2 class="title">Endpoints REST</h2>
             <p>Base : <code><?php echo $rest_base; ?></code> — auth via header <code>X-Graphin-Key</code>.</p>
@@ -192,6 +253,8 @@ final class GSB_Admin
                     <tr><td><code>/robots</code>, <code>/robots/&lt;id&gt;</code>, <code>/robots/bulk</code></td><td>GET · POST</td><td>Noindex (unitaire, liste, lot de 200 max)</td></tr>
                     <tr><td><code>/jsonld/global</code></td><td>GET · POST</td><td>Blocs JSON-LD site-wide (ex. LocalBusiness)</td></tr>
                     <tr><td><code>/jsonld</code>, <code>/jsonld/&lt;id&gt;</code></td><td>GET · POST</td><td>Blocs JSON-LD propres à une page</td></tr>
+                    <tr><td><code>/meta</code>, <code>/meta/&lt;id&gt;</code>, <code>/meta/bulk</code></td><td>GET · POST</td><td>Titre SEO, meta description, image de partage (unitaire ou lot de 200 max)</td></tr>
+                    <tr><td><code>/meta/default-image</code></td><td>GET · POST</td><td>Image de partage par défaut du site</td></tr>
                     <tr><td><code>/faq</code>, <code>/faq/&lt;id&gt;</code></td><td>GET · POST</td><td>FAQ d'une page (accordéon + FAQPage JSON-LD synchrones). Paramètre <code>placement</code> : <code>manual</code> (défaut) ou <code>append</code> (insertion automatique).</td></tr>
                 </tbody>
             </table>

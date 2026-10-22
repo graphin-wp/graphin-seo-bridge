@@ -53,6 +53,21 @@ final class GSB_Rest
         register_rest_route(GSB_REST_NS, '/faq', [
             'methods' => 'POST', 'callback' => [__CLASS__, 'faq_set'], 'permission_callback' => $auth,
         ]);
+
+        /* Meta (titre, description, image de partage) */
+        register_rest_route(GSB_REST_NS, '/meta/(?P<id>\d+)', [
+            'methods' => 'GET', 'callback' => [__CLASS__, 'meta_get'], 'permission_callback' => $auth,
+        ]);
+        register_rest_route(GSB_REST_NS, '/meta', [
+            'methods' => 'POST', 'callback' => [__CLASS__, 'meta_set'], 'permission_callback' => $auth,
+        ]);
+        register_rest_route(GSB_REST_NS, '/meta/bulk', [
+            'methods' => 'POST', 'callback' => [__CLASS__, 'meta_bulk'], 'permission_callback' => $auth,
+        ]);
+        register_rest_route(GSB_REST_NS, '/meta/default-image', [
+            ['methods' => 'GET',  'callback' => [__CLASS__, 'meta_default_image_get'], 'permission_callback' => $auth],
+            ['methods' => 'POST', 'callback' => [__CLASS__, 'meta_default_image_set'], 'permission_callback' => $auth],
+        ]);
     }
 
     /* ── Noindex ── */
@@ -235,5 +250,140 @@ final class GSB_Rest
             'placement' => $placement,
             'jsonld'    => GSB_Faq::build_jsonld($post->ID),
         ]);
+    }
+
+    /* ── Meta ── */
+
+    private static function meta_response(WP_Post $post): array
+    {
+        return [
+            'id'       => $post->ID,
+            'url'      => get_permalink($post),
+            'saved'    => GSB_Meta::get($post->ID),
+            'rendered' => GSB_Meta::resolve_for_post($post->ID),
+        ];
+    }
+
+    /**
+     * Extrait les champs meta présents dans la requête (title, description,
+     * image_id ou image_url). Un champ absent n'est pas modifié ; une valeur
+     * vide l'efface. Retourne le tableau ou WP_Error.
+     */
+    private static function meta_fields(array $params)
+    {
+        $data = [];
+        foreach (['title', 'description'] as $key) {
+            if (array_key_exists($key, $params)) {
+                if (!is_scalar($params[$key]) && null !== $params[$key]) {
+                    return new WP_Error('graphin_bad_request', sprintf('"%s" doit être une chaîne.', $key), ['status' => 400]);
+                }
+                $data[$key] = (string) $params[$key];
+            }
+        }
+        if (array_key_exists('image_id', $params)) {
+            $data['image_id'] = (int) $params['image_id'];
+        } elseif (array_key_exists('image_url', $params)) {
+            $url = (string) $params['image_url'];
+            if ('' === $url) {
+                $data['image_id'] = 0;
+            } else {
+                $id = attachment_url_to_postid($url);
+                if (!$id) {
+                    return new WP_Error('graphin_bad_request', '"image_url" ne correspond à aucune image de la médiathèque.', ['status' => 400]);
+                }
+                $data['image_id'] = $id;
+            }
+        }
+        if (isset($data['image_id']) && $data['image_id'] && !wp_attachment_is_image($data['image_id'])) {
+            return new WP_Error('graphin_bad_request', '"image_id" ne correspond à aucune image de la médiathèque.', ['status' => 400]);
+        }
+        if (empty($data)) {
+            return new WP_Error('graphin_bad_request', 'Fournir au moins "title", "description", "image_id" ou "image_url".', ['status' => 400]);
+        }
+        return $data;
+    }
+
+    public static function meta_get(WP_REST_Request $request)
+    {
+        $post = get_post((int) $request['id']);
+        if (!$post) {
+            return new WP_Error('graphin_not_found', 'Contenu introuvable.', ['status' => 404]);
+        }
+        return rest_ensure_response(self::meta_response($post));
+    }
+
+    public static function meta_set(WP_REST_Request $request)
+    {
+        $post = GSB_Helpers::resolve_post($request);
+        if (is_wp_error($post)) {
+            return $post;
+        }
+        $data = self::meta_fields($request->get_params());
+        if (is_wp_error($data)) {
+            return $data;
+        }
+        GSB_Meta::set($post->ID, $data);
+        return rest_ensure_response(self::meta_response(get_post($post->ID)));
+    }
+
+    public static function meta_bulk(WP_REST_Request $request)
+    {
+        $items = $request->get_param('items');
+        if (!is_array($items) || empty($items)) {
+            return new WP_Error('graphin_bad_request', 'Paramètre "items" attendu (tableau de { id | url, title, description, image_id | image_url }).', ['status' => 400]);
+        }
+        if (count($items) > self::BULK_MAX) {
+            return new WP_Error('graphin_too_many', sprintf('Maximum %d contenus par appel.', self::BULK_MAX), ['status' => 400]);
+        }
+
+        $updated = [];
+        $errors  = [];
+        foreach ($items as $index => $item) {
+            if (!is_array($item)) {
+                $errors[] = ['index' => $index, 'error' => 'Objet attendu.'];
+                continue;
+            }
+            $sub = new WP_REST_Request('POST');
+            $sub->set_param('id', $item['id'] ?? 0);
+            $sub->set_param('url', $item['url'] ?? '');
+            $post = GSB_Helpers::resolve_post($sub);
+            if (is_wp_error($post)) {
+                $errors[] = ['index' => $index, 'error' => $post->get_error_message()];
+                continue;
+            }
+            $data = self::meta_fields($item);
+            if (is_wp_error($data)) {
+                $errors[] = ['index' => $index, 'id' => $post->ID, 'error' => $data->get_error_message()];
+                continue;
+            }
+            GSB_Meta::set($post->ID, $data);
+            $updated[] = ['id' => $post->ID, 'url' => get_permalink($post), 'saved' => GSB_Meta::get($post->ID)];
+        }
+
+        return rest_ensure_response([
+            'updated_count' => count($updated),
+            'errors'        => $errors,
+            'items'         => $updated,
+        ]);
+    }
+
+    public static function meta_default_image_get(WP_REST_Request $request)
+    {
+        $id = GSB_Meta::get_default_image_id();
+        return rest_ensure_response(['image_id' => $id, 'url' => $id ? wp_get_attachment_url($id) : null]);
+    }
+
+    public static function meta_default_image_set(WP_REST_Request $request)
+    {
+        $params = $request->get_params();
+        if (array_key_exists('image_url', $params) && !array_key_exists('image_id', $params)) {
+            $params['image_id'] = '' === (string) $params['image_url'] ? 0 : attachment_url_to_postid((string) $params['image_url']);
+        }
+        $id = (int) ($params['image_id'] ?? 0);
+        if ($id && !wp_attachment_is_image($id)) {
+            return new WP_Error('graphin_bad_request', 'Image introuvable dans la médiathèque.', ['status' => 400]);
+        }
+        GSB_Meta::set_default_image_id($id);
+        return self::meta_default_image_get($request);
     }
 }

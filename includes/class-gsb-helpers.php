@@ -190,6 +190,7 @@ final class GSB_Helpers
             'noindex'    => GSB_Noindex::is_noindexed($post->ID),
             'has_jsonld' => (bool) get_post_meta($post->ID, GSB_Jsonld::META, true),
             'has_faq'    => (bool) GSB_Faq::get_items($post->ID),
+            'has_meta'   => GSB_Meta::has_custom($post->ID),
         ];
     }
 }
