@@ -364,7 +364,8 @@ final class GSB_Meta
         if ('' !== $site_name) {
             $out[] = self::tag('property', 'og:site_name', $site_name);
         }
-        if ('article' === $d['type']) {
+        /* Mode autonome : date de modification sur tous les contenus, accueil compris (comme Yoast). */
+        if ('article' === $d['type'] || (GSB_Standalone::active() && is_singular())) {
             if ('' !== $d['published']) {
                 $out[] = self::tag('property', 'article:published_time', $d['published']);
             }

@@ -4,6 +4,10 @@ Chaque nouvelle version s'ajoute en haut de ce fichier. Pour publier :
 changer le numéro dans l'en-tête du fichier principal (Version: et la constante),
 ajouter une entrée ici, puis Commit et Push dans GitHub Desktop.
 
+## 0.6.1 (2026-10-26)
+
+- Mode autonome : article:modified_time aussi sur la page d'accueil, comme Yoast.
+
 ## 0.6.0 (2026-10-26)
 
 Mode autonome : SEO Bridge peut remplacer entièrement Yoast SEO ou Rank Math.
