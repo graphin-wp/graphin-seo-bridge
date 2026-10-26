@@ -68,6 +68,15 @@ final class GSB_Rest
             ['methods' => 'GET',  'callback' => [__CLASS__, 'meta_default_image_get'], 'permission_callback' => $auth],
             ['methods' => 'POST', 'callback' => [__CLASS__, 'meta_default_image_set'], 'permission_callback' => $auth],
         ]);
+
+        /* Mode autonome (remplace Yoast / Rank Math) */
+        register_rest_route(GSB_REST_NS, '/meta/settings', [
+            ['methods' => 'GET',  'callback' => [__CLASS__, 'standalone_settings_get'], 'permission_callback' => $auth],
+            ['methods' => 'POST', 'callback' => [__CLASS__, 'standalone_settings_set'], 'permission_callback' => $auth],
+        ]);
+        register_rest_route(GSB_REST_NS, '/meta/import-yoast', [
+            'methods' => 'POST', 'callback' => [__CLASS__, 'standalone_import_yoast'], 'permission_callback' => $auth,
+        ]);
     }
 
     /* ── Noindex ── */
@@ -371,6 +380,37 @@ final class GSB_Rest
     {
         $id = GSB_Meta::get_default_image_id();
         return rest_ensure_response(['image_id' => $id, 'url' => $id ? wp_get_attachment_url($id) : null]);
+    }
+
+    /* ── Mode autonome ── */
+
+    public static function standalone_settings_get(WP_REST_Request $request)
+    {
+        return rest_ensure_response(GSB_Standalone::settings() + ['other_seo_plugin' => GSB_Standalone::other_seo_plugin()]);
+    }
+
+    /** POST /meta/settings : champs du mode autonome (enabled, separator, org_name, same_as…). */
+    public static function standalone_settings_set(WP_REST_Request $request)
+    {
+        $values = [];
+        foreach (array_keys(GSB_Standalone::defaults()) as $key) {
+            if (null !== $request->get_param($key)) {
+                $values[$key] = $request->get_param($key);
+            }
+        }
+        if (isset($values['same_as']) && is_string($values['same_as'])) {
+            $values['same_as'] = preg_split('/\s+/', trim($values['same_as']));
+        }
+        return rest_ensure_response(GSB_Standalone::save_settings($values));
+    }
+
+    public static function standalone_import_yoast(WP_REST_Request $request)
+    {
+        $report = GSB_Standalone::import_yoast();
+        if (empty($report['ok'])) {
+            return new WP_Error('graphin_import_failed', implode(' ', (array) ($report['errors'] ?? [$report['error'] ?? 'Import impossible.'])), ['status' => 409]);
+        }
+        return rest_ensure_response($report);
     }
 
     public static function meta_default_image_set(WP_REST_Request $request)

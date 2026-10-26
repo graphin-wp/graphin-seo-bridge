@@ -4,6 +4,17 @@ Chaque nouvelle version s'ajoute en haut de ce fichier. Pour publier :
 changer le numéro dans l'en-tête du fichier principal (Version: et la constante),
 ajouter une entrée ici, puis Commit et Push dans GitHub Desktop.
 
+## 0.6.0 (2026-10-26)
+
+Mode autonome : SEO Bridge peut remplacer entièrement Yoast SEO ou Rank Math.
+- Éteint par défaut : sans action, le site garde le comportement de la 0.5.0.
+- Une fois activé (Réglages → SEO Bridge, ou API /meta/settings) : titre « Titre - Nom du site » comme Yoast, canonical, balises robots, Open Graph complet, graphe Schema (WebSite, Organization, WebPage, ImageObject, BreadcrumbList).
+- Import depuis Yoast (bouton ou API /meta/import-yoast) : réglages, logo, réseaux sociaux, image par défaut, et valeurs de chaque page dans les champs du module Meta (seules celles qui diffèrent de l'automatique).
+- Sitemaps du core : anciennes adresses Yoast et Rank Math redirigées en 301, sitemap des auteurs retiré. Pages de fichiers joints redirigées vers le fichier, pages auteurs en noindex.
+- Coupe toutes les sorties de Yoast / Rank Math et remet la balise title du thème ; coupe la balise robots d'Enfold.
+- Titre SEO : jusqu'à 200 caractères enregistrés (le compteur vise toujours 60).
+- Reprise automatique des valeurs d'une 0.5.0 provisoire installée sur un site client (clés _graphin_seo_*).
+
 ## 0.5.0 (2026-10-22)
 
 Nouveau module Meta : balise title, meta description, Open Graph et Twitter Card.

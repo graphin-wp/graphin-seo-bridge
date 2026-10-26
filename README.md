@@ -2,7 +2,7 @@
 
 Pont REST entre la plateforme SEO/GEO Graph'in et WordPress. Quatre métiers, zéro dépendance à Yoast, Rank Math ou WPCode :
 
-1. **Meta** — balise `<title>`, meta description, Open Graph et Twitter Card. Saisie dans l'encadré « SEO Graph'in » de l'éditeur ou par l'API ; valeurs automatiques sinon (titre du contenu, extrait ou début du texte, image à la une, image de partage par défaut). Si Yoast SEO ou Rank Math est actif, SEO Bridge prend la priorité sur ces balises (le reste de ces extensions continue de fonctionner).
+1. **Meta** — balise `<title>`, meta description, Open Graph et Twitter Card. Saisie dans l'encadré « SEO Graph'in » de l'éditeur ou par l'API ; valeurs automatiques sinon (titre du contenu, extrait ou début du texte, image à la une, image de partage par défaut). Si Yoast SEO ou Rank Math est actif, SEO Bridge prend la priorité sur ces balises (le reste de ces extensions continue de fonctionner). Avec le **mode autonome** (éteint par défaut), SEO Bridge remplace entièrement Yoast ou Rank Math : canonical, robots, graphe Schema, sitemaps du core, import des valeurs de Yoast.
 2. **Noindex** — balise meta robots (API `wp_robots` du core, WP 5.7+), en-tête HTTP `X-Robots-Tag` en renfort, exclusion automatique des sitemaps (core WordPress + Yoast si présent, via son filtre public, sans en dépendre).
 3. **JSON-LD** — injection de blocs schema.org dans le `<head>`, en global (ex. `LocalBusiness` site-wide) ou scoped par page. Chaque bloc dans son propre `<script type="application/ld+json">`, jamais fusionnés.
 4. **FAQ multi-builder** — une seule source de vérité (les Q/R poussées par l'agent) qui produit plusieurs rendus toujours synchrones avec le `FAQPage` JSON-LD injecté automatiquement dans le `<head>` : bloc Gutenberg natif (aperçu live), widget Elementor natif (`.elementor-accordion`), module Divi (`et_pb_accordion`), shortcode universel `[graphin_faq]`, et insertion automatique en fin de contenu (`placement: "append"`) pour un affichage sans intervention humaine.
@@ -23,6 +23,7 @@ graphin-seo-bridge/
 │   └── class-gsb-rest.php            # Routes REST + callbacks
 ├── modules/
 │   ├── class-gsb-meta.php            # Titre, meta description, Open Graph, Twitter, encadré d'édition
+│   ├── class-gsb-standalone.php      # Mode autonome : canonical, robots, graphe Schema, sitemaps, import Yoast
 │   ├── class-gsb-noindex.php         # wp_robots, X-Robots-Tag, sitemaps
 │   ├── class-gsb-jsonld.php          # Impression wp_head + stockage des blocs
 │   ├── class-gsb-faq.php             # Stockage, shortcode, bloc Gutenberg, auto-append
@@ -54,8 +55,12 @@ Toutes les routes acceptent :
 | `/meta` | POST | `{ "id": 123 \| "url": "…", "title": "…", "description": "…", "image_id": 456 \| "image_url": "…" }` — chaque champ est facultatif, une valeur vide l'efface |
 | `/meta/bulk` | POST | `{ "items": [ { "id": 123, "title": "…", "description": "…" } ] }` — max 200/appel |
 | `/meta/default-image` | GET · POST | `{ "image_id": 456 \| "image_url": "…" }` — image de partage par défaut du site |
+| `/meta/settings` | GET · POST | Mode autonome : `enabled`, `separator`, `site_name`, `site_description`, `org_name`, `org_logo`, `same_as`, `facebook`, `author_noindex`, `attachment_redirect` |
+| `/meta/import-yoast` | POST | Reprend les réglages et les valeurs de chaque page depuis Yoast (Yoast doit être actif) |
 
-Titre limité à 70 caractères, description à 320 (viser 50-60 et 140-155).
+Titre limité à 200 caractères, description à 320 (viser 50-60 et 140-155).
+
+Remplacer Yoast sur un site : 1. Importer depuis Yoast, 2. Activer le mode autonome, 3. comparer les pages, 4. désactiver puis supprimer Yoast.
 
 ### Noindex
 

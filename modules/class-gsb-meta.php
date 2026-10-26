@@ -25,7 +25,7 @@ final class GSB_Meta
 
     const OPT_DEFAULT_IMAGE = 'graphin_meta_default_image';
 
-    const TITLE_MAX = 70;
+    const TITLE_MAX = 200;
     const DESC_MAX  = 320;
     const AUTO_DESC = 155;
 
@@ -153,7 +153,13 @@ final class GSB_Meta
         $post   = get_post($post_id);
         $custom = self::get($post_id);
 
-        $title = '' !== $custom['title'] ? $custom['title'] : self::clean_text(get_the_title($post), 200);
+        if ('' !== $custom['title']) {
+            $title = $custom['title'];
+        } elseif (GSB_Standalone::active()) {
+            $title = GSB_Standalone::auto_title($post->ID);
+        } else {
+            $title = self::clean_text(get_the_title($post), 200);
+        }
         $desc  = '' !== $custom['description'] ? $custom['description'] : self::auto_description($post);
 
         $image_id = $custom['image_id'];
@@ -296,13 +302,22 @@ final class GSB_Meta
     public static function filter_document_title($title)
     {
         $custom = self::current_custom_title();
-        return '' !== $custom ? esc_html($custom) : $title;
+        if ('' !== $custom) {
+            return esc_html($custom);
+        }
+        /* Mode autonome : « Titre - Nom du site », comme Yoast. */
+        if (GSB_Standalone::active() && !is_paged()) {
+            $id = GSB_Standalone::singular_id();
+            if ($id) {
+                return esc_html(GSB_Standalone::auto_title($id));
+            }
+        }
+        return $title;
     }
 
     public static function filter_enfold_title($title, $wptitle = '')
     {
-        $custom = self::current_custom_title();
-        return '' !== $custom ? esc_html($custom) : $title;
+        return self::filter_document_title($title);
     }
 
     /* ═══════════════════════════ Rendu front ═══════════════════════════ */
@@ -319,7 +334,16 @@ final class GSB_Meta
 
         $site_name = get_bloginfo('name');
         $og_title  = $d['title'];
-        if (!is_front_page() && !$d['title_custom'] && '' !== $site_name && false === mb_stripos($og_title, $site_name)) {
+        if (GSB_Standalone::active()) {
+            /* Mode autonome : mêmes balises que Yoast (titre complet, type article pour les contenus). */
+            $site_name = GSB_Standalone::site_name();
+            if (is_singular()) {
+                $d['type'] = is_front_page() ? 'website' : 'article';
+                if ('post' !== get_post_type()) {
+                    $d['published'] = '';
+                }
+            }
+        } elseif (!is_front_page() && !$d['title_custom'] && '' !== $site_name && false === mb_stripos($og_title, $site_name)) {
             $og_title .= ' | ' . $site_name;
         }
 
