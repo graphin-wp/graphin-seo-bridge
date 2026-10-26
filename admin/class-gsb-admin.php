@@ -79,6 +79,34 @@ final class GSB_Admin
                 $redirect = add_query_arg('gsb_msg', 'image', $redirect);
                 break;
 
+            case 'standalone_save':
+                $same = isset($_POST['gsb_same_as']) ? preg_split('/\s+/', trim((string) wp_unslash($_POST['gsb_same_as']))) : [];
+                GSB_Standalone::save_settings([
+                    'separator'           => isset($_POST['gsb_separator']) ? wp_unslash($_POST['gsb_separator']) : '-',
+                    'site_name'           => isset($_POST['gsb_site_name']) ? wp_unslash($_POST['gsb_site_name']) : '',
+                    'site_description'    => isset($_POST['gsb_site_description']) ? wp_unslash($_POST['gsb_site_description']) : '',
+                    'org_name'            => isset($_POST['gsb_org_name']) ? wp_unslash($_POST['gsb_org_name']) : '',
+                    'org_logo'            => isset($_POST['gsb_org_logo']) ? wp_unslash($_POST['gsb_org_logo']) : '',
+                    'same_as'             => $same,
+                    'facebook'            => isset($_POST['gsb_facebook']) ? wp_unslash($_POST['gsb_facebook']) : '',
+                    'author_noindex'      => !empty($_POST['gsb_author_noindex']),
+                    'attachment_redirect' => !empty($_POST['gsb_attachment_redirect']),
+                ]);
+                $redirect = add_query_arg('gsb_msg', 'standalone_saved', $redirect);
+                break;
+
+            case 'standalone_import':
+                $report = GSB_Standalone::import_yoast();
+                set_transient('gsb_import_' . get_current_user_id(), $report, 5 * MINUTE_IN_SECONDS);
+                $redirect = add_query_arg('gsb_msg', !empty($report['ok']) ? 'standalone_imported' : 'standalone_import_failed', $redirect);
+                break;
+
+            case 'standalone_enable':
+            case 'standalone_disable':
+                GSB_Standalone::save_settings(['enabled' => 'standalone_enable' === $action]);
+                $redirect = add_query_arg('gsb_msg', $action, $redirect);
+                break;
+
             case 'revoke':
                 GSB_Helpers::delete_key();
                 delete_transient('gsb_new_key_' . get_current_user_id());
@@ -126,6 +154,19 @@ final class GSB_Admin
                 <div class="notice notice-success is-dismissible"><p>Clé révoquée. Les appels de la plateforme seront refusés jusqu'à l'enregistrement d'une nouvelle clé.</p></div>
             <?php elseif ('image' === $msg) : ?>
                 <div class="notice notice-success is-dismissible"><p>Image de partage par défaut enregistrée.</p></div>
+            <?php elseif ('standalone_saved' === $msg) : ?>
+                <div class="notice notice-success is-dismissible"><p>Réglages du mode autonome enregistrés.</p></div>
+            <?php elseif ('standalone_enable' === $msg) : ?>
+                <div class="notice notice-success is-dismissible"><p>Mode autonome activé : SEO Bridge gère aussi canonical, robots, graphe Schema et sitemaps. Yoast ou Rank Math peut être désactivé puis supprimé.</p></div>
+            <?php elseif ('standalone_disable' === $msg) : ?>
+                <div class="notice notice-warning is-dismissible"><p>Mode autonome désactivé.</p></div>
+            <?php elseif ('standalone_imported' === $msg || 'standalone_import_failed' === $msg) : ?>
+                <?php $rep = get_transient('gsb_import_' . get_current_user_id()); delete_transient('gsb_import_' . get_current_user_id()); ?>
+                <?php if (is_array($rep) && !empty($rep['ok'])) : ?>
+                    <div class="notice notice-success is-dismissible"><p>Import Yoast terminé : <?php echo (int) $rep['posts']; ?> contenus lus, <?php echo (int) $rep['titles']; ?> titres, <?php echo (int) $rep['descriptions']; ?> descriptions et <?php echo (int) $rep['images']; ?> images repris (les autres suivent la valeur automatique, identique).</p></div>
+                <?php else : ?>
+                    <div class="notice notice-error is-dismissible"><p>Import impossible : <?php echo esc_html(is_array($rep) ? implode(' ', (array) ($rep['errors'] ?? [$rep['error'] ?? ''])) : ''); ?></p></div>
+                <?php endif; ?>
             <?php elseif ('invalid' === $msg) : ?>
                 <div class="notice notice-error is-dismissible"><p>Clé invalide : 32 à 128 caractères, sans espace.</p></div>
             <?php endif; ?>
@@ -245,6 +286,46 @@ final class GSB_Admin
             });
             </script>
 
+            <?php
+            $ss    = GSB_Standalone::settings();
+            $other = GSB_Standalone::other_seo_plugin();
+            ?>
+            <h2 class="title" id="gsb-standalone">Mode autonome (remplace Yoast / Rank Math)</h2>
+            <p>
+                <?php if (GSB_Standalone::active()) : ?>
+                    <span style="color:#00a199;font-weight:600;">&#10004; Actif</span> : SEO Bridge gère aussi canonical, robots, graphe Schema, sitemaps et pages de fichiers joints.
+                    <?php if ($other) : ?><br><span style="color:#b32d2e;">Yoast / Rank Math est encore actif : ses balises sont coupées, il peut être désactivé puis supprimé.</span><?php endif; ?>
+                <?php else : ?>
+                    <span style="color:#646970;font-weight:600;">&#9675; Éteint</span> : SEO Bridge gère le titre, la description, Open Graph et Twitter ; le reste est laissé à <?php echo $other ? esc_html('yoast' === $other ? 'Yoast SEO' : 'Rank Math') : 'WordPress'; ?>.
+                    <?php if ('yoast' === $other) : ?><br>Pour remplacer Yoast : 1. Importer depuis Yoast, 2. Activer le mode autonome, 3. vérifier, puis désactiver et supprimer Yoast.<?php endif; ?>
+                <?php endif; ?>
+                <?php if ('' !== $ss['imported_from']) : ?><br>Réglages repris depuis : <?php echo esc_html($ss['imported_from']); ?>.<?php endif; ?>
+            </p>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;margin:0 0 12px;">
+                <?php if ('yoast' === $other) : ?>
+                    <form method="post"><?php wp_nonce_field(self::NONCE_ACTION); ?><input type="hidden" name="gsb_action" value="standalone_import"><?php submit_button('Importer depuis Yoast', 'secondary', 'submit', false); ?></form>
+                <?php endif; ?>
+                <form method="post"><?php wp_nonce_field(self::NONCE_ACTION); ?><input type="hidden" name="gsb_action" value="<?php echo GSB_Standalone::active() ? 'standalone_disable' : 'standalone_enable'; ?>"><?php submit_button(GSB_Standalone::active() ? 'Désactiver le mode autonome' : 'Activer le mode autonome', GSB_Standalone::active() ? 'delete' : 'primary', 'submit', false); ?></form>
+            </div>
+            <form method="post">
+                <?php wp_nonce_field(self::NONCE_ACTION); ?>
+                <input type="hidden" name="gsb_action" value="standalone_save">
+                <table class="form-table" style="max-width:820px;">
+                    <tr><th scope="row"><label for="gsb_separator">Séparateur du titre</label></th><td><input type="text" id="gsb_separator" name="gsb_separator" value="<?php echo esc_attr($ss['separator']); ?>" style="width:60px"> <span class="description">« Titre de la page <?php echo esc_html($ss['separator']); ?> <?php echo esc_html(GSB_Standalone::site_name()); ?> »</span></td></tr>
+                    <tr><th scope="row"><label for="gsb_site_name">Nom du site</label></th><td><input type="text" id="gsb_site_name" name="gsb_site_name" value="<?php echo esc_attr($ss['site_name']); ?>" placeholder="<?php echo esc_attr(get_bloginfo('name')); ?>" class="regular-text"></td></tr>
+                    <tr><th scope="row"><label for="gsb_site_description">Description du site</label></th><td><input type="text" id="gsb_site_description" name="gsb_site_description" value="<?php echo esc_attr($ss['site_description']); ?>" placeholder="<?php echo esc_attr(get_bloginfo('description')); ?>" class="large-text"></td></tr>
+                    <tr><th scope="row"><label for="gsb_org_name">Organisation</label></th><td><input type="text" id="gsb_org_name" name="gsb_org_name" value="<?php echo esc_attr($ss['org_name']); ?>" placeholder="<?php echo esc_attr(GSB_Standalone::site_name()); ?>" class="regular-text"></td></tr>
+                    <tr><th scope="row"><label for="gsb_org_logo">Logo de l'organisation</label></th><td><input type="text" id="gsb_org_logo" name="gsb_org_logo" value="<?php echo esc_attr($ss['org_logo']); ?>" class="large-text"><p class="description">URL ou identifiant du fichier dans la médiathèque.</p></td></tr>
+                    <tr><th scope="row"><label for="gsb_same_as">Profils (sameAs)</label></th><td><textarea id="gsb_same_as" name="gsb_same_as" rows="4" class="large-text"><?php echo esc_textarea(implode("\n", (array) $ss['same_as'])); ?></textarea><p class="description">Une URL par ligne : Facebook, Instagram, LinkedIn, fiche Google…</p></td></tr>
+                    <tr><th scope="row"><label for="gsb_facebook">Page Facebook (article:publisher)</label></th><td><input type="text" id="gsb_facebook" name="gsb_facebook" value="<?php echo esc_attr($ss['facebook']); ?>" class="large-text"></td></tr>
+                    <tr><th scope="row">Options</th><td>
+                        <label><input type="checkbox" name="gsb_author_noindex" value="1" <?php checked($ss['author_noindex']); ?>> Pages auteurs en noindex</label><br>
+                        <label><input type="checkbox" name="gsb_attachment_redirect" value="1" <?php checked($ss['attachment_redirect']); ?>> Pages de fichiers joints redirigées vers le fichier</label>
+                    </td></tr>
+                </table>
+                <?php submit_button('Enregistrer les réglages du mode autonome', 'secondary'); ?>
+            </form>
+
             <h2 class="title">Endpoints REST</h2>
             <p>Base : <code><?php echo $rest_base; ?></code> — auth via header <code>X-Graphin-Key</code>.</p>
             <table class="widefat striped" style="max-width:720px;">
@@ -255,6 +336,7 @@ final class GSB_Admin
                     <tr><td><code>/jsonld</code>, <code>/jsonld/&lt;id&gt;</code></td><td>GET · POST</td><td>Blocs JSON-LD propres à une page</td></tr>
                     <tr><td><code>/meta</code>, <code>/meta/&lt;id&gt;</code>, <code>/meta/bulk</code></td><td>GET · POST</td><td>Titre SEO, meta description, image de partage (unitaire ou lot de 200 max)</td></tr>
                     <tr><td><code>/meta/default-image</code></td><td>GET · POST</td><td>Image de partage par défaut du site</td></tr>
+                    <tr><td><code>/meta/settings</code>, <code>/meta/import-yoast</code></td><td>GET · POST</td><td>Réglages du mode autonome, import depuis Yoast</td></tr>
                     <tr><td><code>/faq</code>, <code>/faq/&lt;id&gt;</code></td><td>GET · POST</td><td>FAQ d'une page (accordéon + FAQPage JSON-LD synchrones). Paramètre <code>placement</code> : <code>manual</code> (défaut) ou <code>append</code> (insertion automatique).</td></tr>
                 </tbody>
             </table>
