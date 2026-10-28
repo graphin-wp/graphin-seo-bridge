@@ -4,6 +4,18 @@ Chaque nouvelle version s'ajoute en haut de ce fichier. Pour publier :
 changer le numéro dans l'en-tête du fichier principal (Version: et la constante),
 ajouter une entrée ici, puis Commit et Push dans GitHub Desktop.
 
+## 0.6.3 (2026-10-28)
+
+- Correctif majeur : en mode autonome avec Yoast ou Rank Math encore actif,
+  les pages partaient **sans aucune balise `<title>`**. `silence_others()`
+  coupe la sortie de l'extension concurrente, qui imprimait le titre, et le
+  thème avait déjà renoncé à imprimer le sien en détectant cette extension.
+  La reprise de la balise du core était conditionnée à
+  `current_theme_supports('title-tag')`, qu'Enfold ne déclare pas. Le support
+  est désormais ajouté au besoin, et uniquement quand une extension
+  concurrente vient d'être réduite au silence, pour ne pas créer de doublon
+  sur un thème qui imprime encore la sienne.
+
 ## 0.6.2 (2026-10-28)
 
 - Correctif : la page Réglages → SEO Bridge ne répondait plus sur les sites
