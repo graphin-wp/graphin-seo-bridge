@@ -14,6 +14,67 @@ final class GSB_Helpers
     const JSONLD_MAX = 10;
     const OPT_KEY    = 'graphin_seo_bridge_key';
 
+    /* ═══════════════════ Comptage par méta ═══════════════════ */
+
+    /**
+     * Identifiants des contenus portant une méta donnée.
+     *
+     * Requête directe sur wp_postmeta : l'index meta_key suffit, là où un
+     * WP_Query en post_type/post_status 'any' avec posts_per_page -1 oblige
+     * MySQL à parcourir wp_posts en entier. Les révisions et les brouillons
+     * automatiques sont écartés côté SQL.
+     *
+     * @param string      $key   Clé de méta.
+     * @param string|null $value Valeur attendue, ou null pour « la clé existe ».
+     * @return int[]
+     */
+    public static function post_ids_with_meta(string $key, ?string $value = null): array
+    {
+        global $wpdb;
+
+        $sql    = "SELECT DISTINCT pm.post_id
+                   FROM {$wpdb->postmeta} pm
+                   INNER JOIN {$wpdb->posts} p ON p.ID = pm.post_id
+                   WHERE pm.meta_key = %s
+                     AND p.post_type <> 'revision'
+                     AND p.post_status <> 'auto-draft'";
+        $params = [$key];
+
+        if (null !== $value) {
+            $sql     .= ' AND pm.meta_value = %s';
+            $params[] = $value;
+        }
+
+        return array_map('intval', $wpdb->get_col($wpdb->prepare($sql, $params)));
+    }
+
+    /**
+     * Nombre de contenus portant au moins une des métas listées.
+     *
+     * Un seul parcours d'index via IN (...), au lieu d'une jointure par clé.
+     *
+     * @param string[] $keys
+     */
+    public static function count_posts_with_any_meta(array $keys): int
+    {
+        global $wpdb;
+
+        $keys = array_values(array_filter(array_map('strval', $keys), 'strlen'));
+        if (empty($keys)) {
+            return 0;
+        }
+
+        $placeholders = implode(', ', array_fill(0, count($keys), '%s'));
+        $sql          = "SELECT COUNT(DISTINCT pm.post_id)
+                         FROM {$wpdb->postmeta} pm
+                         INNER JOIN {$wpdb->posts} p ON p.ID = pm.post_id
+                         WHERE pm.meta_key IN ($placeholders)
+                           AND p.post_type <> 'revision'
+                           AND p.post_status <> 'auto-draft'";
+
+        return (int) $wpdb->get_var($wpdb->prepare($sql, $keys));
+    }
+
     /* ═══════════════════════════ Auth ═══════════════════════════ */
 
     /**
