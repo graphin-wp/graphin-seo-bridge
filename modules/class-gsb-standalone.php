@@ -465,24 +465,8 @@ final class GSB_Standalone
             return;
         }
 
-        /*
-         * Yoast et Rank Math retirent la balise title du core pour l'imprimer
-         * eux-mêmes, et des thèmes comme Enfold cessent d'imprimer la leur dès
-         * qu'ils détectent une extension SEO active. En coupant leur sortie,
-         * plus personne n'imprime le titre : la page part sans <title>.
-         *
-         * On reprend donc la balise du core. Le garde-fou précédent exigeait
-         * current_theme_supports('title-tag'), ce qu'Enfold ne déclare pas —
-         * d'où des pages entières sans titre. On n'entre ici que si une
-         * extension concurrente vient d'être réduite au silence, donc jamais
-         * sur un thème qui imprime encore la sienne.
-         */
-        if (!current_theme_supports('title-tag')) {
-            add_theme_support('title-tag');
-        }
-        if (!has_action('wp_head', '_wp_render_title_tag')) {
-            add_action('wp_head', '_wp_render_title_tag', 1);
-        }
+        /* Plus personne n'imprimerait le titre : on reprend celle du cœur. */
+        GSB_Helpers::ensure_core_title_tag();
     }
 
     /** Le sitemap des auteurs du core exposerait les identifiants : on le retire. */

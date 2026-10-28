@@ -4,6 +4,19 @@ Chaque nouvelle version s'ajoute en haut de ce fichier. Pour publier :
 changer le numéro dans l'en-tête du fichier principal (Version: et la constante),
 ajouter une entrée ici, puis Commit et Push dans GitHub Desktop.
 
+## 0.6.4 (2026-10-28)
+
+- Correctif majeur, mode normal : avec Yoast actif, les pages partaient
+  **sans aucune balise `<title>`**. `GSB_Meta::silence_competitors()` retire
+  le `Title_Presenter` de Yoast, mais `print_head()` n'imprime pas de titre ;
+  le thème, lui, avait déjà renoncé au sien en détectant Yoast. Le garde-fou
+  ajouté en 0.6.3 ne couvrait que le mode autonome, or c'est le mode normal
+  qui est en service sur les sites. Les deux chemins passent désormais par
+  `GSB_Helpers::ensure_core_title_tag()`.
+- Rank Math est volontairement laissé de côté : il continue d'imprimer sa
+  propre balise, filtrée par `rank_math_title()`, un garde-fou y ferait
+  doublon.
+
 ## 0.6.3 (2026-10-28)
 
 - Correctif majeur : en mode autonome avec Yoast ou Rank Math encore actif,
