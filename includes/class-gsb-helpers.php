@@ -14,6 +14,35 @@ final class GSB_Helpers
     const JSONLD_MAX = 10;
     const OPT_KEY    = 'graphin_seo_bridge_key';
 
+    /* ═══════════════════ Balise title ═══════════════════ */
+
+    /**
+     * Garantit qu'une balise <title> sera bien imprimée.
+     *
+     * Yoast et Rank Math retirent la balise du cœur de WordPress pour
+     * imprimer la leur, et des thèmes comme Enfold cessent d'imprimer la leur
+     * dès qu'ils détectent une extension SEO active. Quand SEO Bridge met ces
+     * extensions en retrait, plus personne n'imprime le titre et les pages
+     * partent sans <title>.
+     *
+     * On remet donc la balise du cœur, en déclarant au besoin le support
+     * title-tag qu'Enfold n'annonce pas. À n'appeler qu'après avoir
+     * effectivement mis une extension concurrente en retrait, sinon on crée un
+     * doublon sur un thème qui imprime encore la sienne.
+     *
+     * Le titre affiché reste celui de GSB_Meta::filter_document_title(),
+     * accroché à pre_get_document_title.
+     */
+    public static function ensure_core_title_tag()
+    {
+        if (!current_theme_supports('title-tag')) {
+            add_theme_support('title-tag');
+        }
+        if (!has_action('wp_head', '_wp_render_title_tag')) {
+            add_action('wp_head', '_wp_render_title_tag', 1);
+        }
+    }
+
     /* ═══════════════════ Comptage par méta ═══════════════════ */
 
     /**
