@@ -4,6 +4,18 @@ Chaque nouvelle version s'ajoute en haut de ce fichier. Pour publier :
 changer le numéro dans l'en-tête du fichier principal (Version: et la constante),
 ajouter une entrée ici, puis Commit et Push dans GitHub Desktop.
 
+## 0.6.2 (2026-10-28)
+
+- Correctif : la page Réglages → SEO Bridge ne répondait plus sur les sites
+  chargés en métadonnées (Enfold, Yoast, 10Web). Le compteur « Contenus avec
+  meta saisies » lançait un `meta_query` en `relation => OR` sur trois clés,
+  soit trois LEFT JOIN sur `wp_postmeta` et un `DISTINCT` : le produit croisé
+  rendait la requête interminable et le serveur coupait la page avant le
+  moindre octet. Les quatre compteurs passent par une requête `$wpdb` indexée
+  sur `meta_key`.
+- Même correctif pour `GSB_Noindex::noindexed_ids()`, appelée à chaque
+  génération du sitemap Yoast.
+
 ## 0.6.1 (2026-10-26)
 
 - Mode autonome : article:modified_time aussi sur la page d'accueil, comme Yoast.

@@ -113,19 +113,11 @@ final class GSB_Meta
 
     public static function pages_with_meta_count(): int
     {
-        return count(get_posts([
-            'post_type'      => 'any',
-            'post_status'    => 'any',
-            'posts_per_page' => -1,
-            'fields'         => 'ids',
-            'no_found_rows'  => true,
-            'meta_query'     => [
-                'relation' => 'OR',
-                ['key' => self::META_TITLE, 'compare' => 'EXISTS'],
-                ['key' => self::META_DESC, 'compare' => 'EXISTS'],
-                ['key' => self::META_IMAGE, 'compare' => 'EXISTS'],
-            ],
-        ]));
+        return GSB_Helpers::count_posts_with_any_meta([
+            self::META_TITLE,
+            self::META_DESC,
+            self::META_IMAGE,
+        ]);
     }
 
     public static function get_default_image_id(): int
