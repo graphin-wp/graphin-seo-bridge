@@ -296,14 +296,6 @@ final class GSB_Faq
 
     public static function pages_with_faq_count(): int
     {
-        return count(get_posts([
-            'post_type'      => 'any',
-            'post_status'    => 'any',
-            'posts_per_page' => -1,
-            'fields'         => 'ids',
-            'meta_key'       => self::META,
-            'meta_compare'   => 'EXISTS',
-            'no_found_rows'  => true,
-        ]));
+        return GSB_Helpers::count_posts_with_any_meta([self::META]);
     }
 }
