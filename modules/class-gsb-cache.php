@@ -84,6 +84,12 @@ final class GSB_Cache
         return trailingslashit(get_home_path()) . '.htaccess';
     }
 
+    private static function load_wp_files()
+    {
+        require_once ABSPATH . 'wp-admin/includes/file.php';
+        require_once ABSPATH . 'wp-admin/includes/misc.php';
+    }
+
     private static function can_write(): bool
     {
         global $is_apache;
@@ -96,8 +102,7 @@ final class GSB_Cache
 
     public static function write_htaccess(): bool
     {
-        require_once ABSPATH . 'wp-admin/includes/file.php';
-        require_once ABSPATH . 'wp-admin/includes/misc.php';
+        self::load_wp_files();
         if (!self::can_write()) {
             return false;
         }
@@ -106,8 +111,7 @@ final class GSB_Cache
 
     public static function remove_htaccess(): bool
     {
-        require_once ABSPATH . 'wp-admin/includes/file.php';
-        require_once ABSPATH . 'wp-admin/includes/misc.php';
+        self::load_wp_files();
         if (!file_exists(self::htaccess_path()) || !self::can_write()) {
             return true;
         }
