@@ -22,6 +22,19 @@ final class GSB_Standalone
     const OPT          = 'graphin_seo_meta';
     const OPT_MIGRATED = 'graphin_seo_meta_keys_migrated';
 
+    /**
+     * Réglages tenus par la fiche d'identité commune aux extensions Graph'in
+     * (Réglages > Identité du site) : clé SEO Bridge => champ de la fiche.
+     */
+    const IDENTITY_KEYS = [
+        'site_name'        => 'name',
+        'site_description' => 'description',
+        'org_name'         => 'org_name',
+        'org_logo'         => 'logo',
+        'same_as'          => 'same_as',
+        'facebook'         => 'facebook',
+    ];
+
     /** @var array|null */
     private static $settings = null;
 
@@ -76,23 +89,44 @@ final class GSB_Standalone
     {
         if (null === self::$settings) {
             $stored         = get_option(self::OPT, []);
-            self::$settings = array_merge(self::defaults(), is_array($stored) ? array_intersect_key($stored, self::defaults()) : []);
+            $stored         = is_array($stored) ? array_diff_key(array_intersect_key($stored, self::defaults()), self::IDENTITY_KEYS) : [];
+            self::$settings = array_merge(self::defaults(), $stored);
         }
         return self::$settings;
     }
 
+    /** Valeurs de la fiche d'identité, sous les clés historiques de SEO Bridge (API REST). */
+    public static function identity_settings(): array
+    {
+        $out = [];
+        foreach (self::IDENTITY_KEYS as $key => $field) {
+            $out[$key] = graphin_identity_get($field, 'same_as' === $field ? [] : '');
+        }
+        return $out;
+    }
+
+    /**
+     * Enregistre les réglages. Nom, description, organisation, logo, profils et
+     * page Facebook partent dans la fiche d'identité (une valeur vide rend la
+     * main à l'automatique) ; le reste reste propre à SEO Bridge.
+     */
     public static function save_settings(array $values): array
     {
+        $identity = [];
+        foreach (self::IDENTITY_KEYS as $key => $field) {
+            if (array_key_exists($key, $values)) {
+                $identity[$field] = $values[$key];
+                unset($values[$key]);
+            }
+        }
+        if ($identity) {
+            Graphin_Identity::set_manual($identity);
+        }
+
         $s     = array_merge(self::settings(), array_intersect_key($values, self::defaults()));
         $clean = [
             'enabled'             => (bool) $s['enabled'],
             'separator'           => mb_substr(sanitize_text_field((string) $s['separator']), 0, 3),
-            'site_name'           => sanitize_text_field((string) $s['site_name']),
-            'site_description'    => sanitize_text_field((string) $s['site_description']),
-            'org_name'            => sanitize_text_field((string) $s['org_name']),
-            'org_logo'            => self::clean_image_ref((string) $s['org_logo']),
-            'same_as'             => array_values(array_filter(array_map('esc_url_raw', array_map('trim', (array) $s['same_as'])))),
-            'facebook'            => esc_url_raw((string) $s['facebook']),
             'author_noindex'      => (bool) $s['author_noindex'],
             'attachment_redirect' => (bool) $s['attachment_redirect'],
             'imported_from'       => sanitize_key((string) $s['imported_from']),
@@ -103,7 +137,7 @@ final class GSB_Standalone
         update_option(self::OPT, $clean, true);
         self::$settings = null;
         self::$cache    = [];
-        return self::settings();
+        return array_merge(self::settings(), self::identity_settings());
     }
 
     public static function active(): bool
@@ -135,22 +169,21 @@ final class GSB_Standalone
         return '';
     }
 
+    /* Nom, description et organisation viennent de la fiche d'identité (saisie, Yoast / Rank Math, WordPress, fouille). */
+
     public static function site_name(): string
     {
-        $n = (string) self::settings()['site_name'];
-        return '' !== $n ? $n : wp_specialchars_decode(get_bloginfo('name'), ENT_QUOTES);
+        return (string) graphin_identity_get('name');
     }
 
     public static function site_description(): string
     {
-        $d = (string) self::settings()['site_description'];
-        return '' !== $d ? $d : wp_specialchars_decode(get_bloginfo('description'), ENT_QUOTES);
+        return (string) graphin_identity_get('description');
     }
 
     public static function org_name(): string
     {
-        $n = (string) self::settings()['org_name'];
-        return '' !== $n ? $n : self::site_name();
+        return (string) graphin_identity_get('org_name');
     }
 
     /* ═══════════════════════════ Titres ═══════════════════════════ */
@@ -289,14 +322,14 @@ final class GSB_Standalone
         }
         $id        = self::singular_id();
         $canonical = self::canonical();
-        $s         = self::settings();
         $out       = [];
 
         if ('' !== $canonical) {
             $out[] = '<link rel="canonical" href="' . esc_url($canonical) . '">';
         }
-        if ($id && '' !== $s['facebook']) {
-            $out[] = '<meta property="article:publisher" content="' . esc_url($s['facebook']) . '">';
+        $facebook = (string) graphin_identity_get('facebook');
+        if ($id && '' !== $facebook) {
+            $out[] = '<meta property="article:publisher" content="' . esc_url($facebook) . '">';
         }
 
         $graph = self::graph($id, $canonical);
@@ -324,7 +357,6 @@ final class GSB_Standalone
     {
         $home    = home_url('/');
         $lang    = str_replace('_', '-', get_locale());
-        $s       = self::settings();
         $graph   = [];
         $org_id  = $home . '#organization';
         $site_id = $home . '#website';
@@ -401,11 +433,8 @@ final class GSB_Standalone
             'name'  => self::org_name(),
             'url'   => $home,
         ];
-        $logo_ref = (string) $s['org_logo'];
-        if ('' === $logo_ref && has_custom_logo()) {
-            $logo_ref = (string) get_theme_mod('custom_logo');
-        }
-        $logo = '' !== $logo_ref ? self::image_from($logo_ref) : [];
+        $logo_ref = (string) graphin_identity_get('logo');
+        $logo     = '' !== $logo_ref ? self::image_from($logo_ref) : [];
         if ($logo) {
             $org['logo'] = [
                 '@type'      => 'ImageObject',
@@ -419,8 +448,10 @@ final class GSB_Standalone
             ];
             $org['image'] = ['@id' => $home . '#/schema/logo/image/'];
         }
-        if (!empty($s['same_as'])) {
-            $org['sameAs'] = array_values($s['same_as']);
+        $org     = array_merge($org, Graphin_Identity::schema_properties());
+        $same_as = (array) graphin_identity_get('same_as', []);
+        if ($same_as) {
+            $org['sameAs'] = array_values($same_as);
         }
         $graph[] = $org;
 
@@ -622,18 +653,31 @@ final class GSB_Standalone
                 GSB_Meta::set_default_image_id($default_id);
             }
 
+            /* Fiche d'identité : les valeurs de Yoast ne remplissent que les champs sans saisie. */
+            $manual   = Graphin_Identity::manual();
+            $identity = [];
+            foreach ([
+                'name'     => (string) $o('website_name', ''),
+                'org_name' => (string) $o('company_name', ''),
+                'logo'     => $logo,
+                'same_as'  => array_values(array_unique(array_filter($same_as))),
+                'facebook' => $fb,
+            ] as $field => $value) {
+                if (!empty($value) && !isset($manual[$field])) {
+                    $identity[$field] = $value;
+                }
+            }
+            if ($identity) {
+                Graphin_Identity::set_manual($identity);
+            }
+
             self::save_settings([
                 'separator'           => $sep_map[(string) $o('separator', 'sc-dash')] ?? '-',
-                'site_name'           => (string) $o('website_name', ''),
-                'org_name'            => (string) $o('company_name', ''),
-                'org_logo'            => $logo,
-                'same_as'             => array_values(array_unique(array_filter($same_as))),
-                'facebook'            => $fb,
                 'author_noindex'      => (bool) $o('noindex-author-wpseo', true) || (bool) $o('disable-author', false),
                 'attachment_redirect' => (bool) $o('disable-attachment', true),
                 'imported_from'       => 'yoast',
             ]);
-            $report['settings'] = self::settings();
+            $report['settings'] = array_merge(self::settings(), self::identity_settings());
 
             $types = get_post_types(['public' => true], 'names');
             unset($types['attachment']);

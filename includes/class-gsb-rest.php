@@ -386,7 +386,7 @@ final class GSB_Rest
 
     public static function standalone_settings_get(WP_REST_Request $request)
     {
-        return rest_ensure_response(GSB_Standalone::settings() + ['other_seo_plugin' => GSB_Standalone::other_seo_plugin()]);
+        return rest_ensure_response(array_merge(GSB_Standalone::settings(), GSB_Standalone::identity_settings()) + ['other_seo_plugin' => GSB_Standalone::other_seo_plugin()]);
     }
 
     /** POST /meta/settings : champs du mode autonome (enabled, separator, org_name, same_as…). */

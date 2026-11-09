@@ -80,15 +80,8 @@ final class GSB_Admin
                 break;
 
             case 'standalone_save':
-                $same = isset($_POST['gsb_same_as']) ? preg_split('/\s+/', trim((string) wp_unslash($_POST['gsb_same_as']))) : [];
                 GSB_Standalone::save_settings([
                     'separator'           => isset($_POST['gsb_separator']) ? wp_unslash($_POST['gsb_separator']) : '-',
-                    'site_name'           => isset($_POST['gsb_site_name']) ? wp_unslash($_POST['gsb_site_name']) : '',
-                    'site_description'    => isset($_POST['gsb_site_description']) ? wp_unslash($_POST['gsb_site_description']) : '',
-                    'org_name'            => isset($_POST['gsb_org_name']) ? wp_unslash($_POST['gsb_org_name']) : '',
-                    'org_logo'            => isset($_POST['gsb_org_logo']) ? wp_unslash($_POST['gsb_org_logo']) : '',
-                    'same_as'             => $same,
-                    'facebook'            => isset($_POST['gsb_facebook']) ? wp_unslash($_POST['gsb_facebook']) : '',
                     'author_noindex'      => !empty($_POST['gsb_author_noindex']),
                     'attachment_redirect' => !empty($_POST['gsb_attachment_redirect']),
                 ]);
@@ -324,12 +317,7 @@ final class GSB_Admin
                 <input type="hidden" name="gsb_action" value="standalone_save">
                 <table class="form-table" style="max-width:820px;">
                     <tr><th scope="row"><label for="gsb_separator">Séparateur du titre</label></th><td><input type="text" id="gsb_separator" name="gsb_separator" value="<?php echo esc_attr($ss['separator']); ?>" style="width:60px"> <span class="description">« Titre de la page <?php echo esc_html($ss['separator']); ?> <?php echo esc_html(GSB_Standalone::site_name()); ?> »</span></td></tr>
-                    <tr><th scope="row"><label for="gsb_site_name">Nom du site</label></th><td><input type="text" id="gsb_site_name" name="gsb_site_name" value="<?php echo esc_attr($ss['site_name']); ?>" placeholder="<?php echo esc_attr(get_bloginfo('name')); ?>" class="regular-text"></td></tr>
-                    <tr><th scope="row"><label for="gsb_site_description">Description du site</label></th><td><input type="text" id="gsb_site_description" name="gsb_site_description" value="<?php echo esc_attr($ss['site_description']); ?>" placeholder="<?php echo esc_attr(get_bloginfo('description')); ?>" class="large-text"></td></tr>
-                    <tr><th scope="row"><label for="gsb_org_name">Organisation</label></th><td><input type="text" id="gsb_org_name" name="gsb_org_name" value="<?php echo esc_attr($ss['org_name']); ?>" placeholder="<?php echo esc_attr(GSB_Standalone::site_name()); ?>" class="regular-text"></td></tr>
-                    <tr><th scope="row"><label for="gsb_org_logo">Logo de l'organisation</label></th><td><input type="text" id="gsb_org_logo" name="gsb_org_logo" value="<?php echo esc_attr($ss['org_logo']); ?>" class="large-text"><p class="description">URL ou identifiant du fichier dans la médiathèque.</p></td></tr>
-                    <tr><th scope="row"><label for="gsb_same_as">Profils (sameAs)</label></th><td><textarea id="gsb_same_as" name="gsb_same_as" rows="4" class="large-text"><?php echo esc_textarea(implode("\n", (array) $ss['same_as'])); ?></textarea><p class="description">Une URL par ligne : Facebook, Instagram, LinkedIn, fiche Google…</p></td></tr>
-                    <tr><th scope="row"><label for="gsb_facebook">Page Facebook (article:publisher)</label></th><td><input type="text" id="gsb_facebook" name="gsb_facebook" value="<?php echo esc_attr($ss['facebook']); ?>" class="large-text"></td></tr>
+                    <tr><th scope="row">Identité du site</th><td><?php echo Graphin_Identity_Admin::summary(['name', 'description', 'org_name', 'legal_name', 'logo', 'same_as', 'facebook']); // phpcs:ignore ?><p class="description">Nom, description, organisation, logo et profils du graphe Schema viennent de la fiche commune aux extensions Graph’in. Raison sociale, SIRET, TVA, adresse, téléphone et e-mail y sont aussi publiés quand ils sont connus.</p></td></tr>
                     <tr><th scope="row">Options</th><td>
                         <label><input type="checkbox" name="gsb_author_noindex" value="1" <?php checked($ss['author_noindex']); ?>> Pages auteurs en noindex</label><br>
                         <label><input type="checkbox" name="gsb_attachment_redirect" value="1" <?php checked($ss['attachment_redirect']); ?>> Pages de fichiers joints redirigées vers le fichier</label>

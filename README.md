@@ -7,6 +7,10 @@ Pont REST entre la plateforme SEO/GEO Graph'in et WordPress. Quatre métiers, z�
 3. **JSON-LD** — injection de blocs schema.org dans le `<head>`, en global (ex. `LocalBusiness` site-wide) ou scoped par page. Chaque bloc dans son propre `<script type="application/ld+json">`, jamais fusionnés.
 4. **FAQ multi-builder** — une seule source de vérité (les Q/R poussées par l'agent) qui produit plusieurs rendus toujours synchrones avec le `FAQPage` JSON-LD injecté automatiquement dans le `<head>` : bloc Gutenberg natif (aperçu live), widget Elementor natif (`.elementor-accordion`), module Divi (`et_pb_accordion`), shortcode universel `[graphin_faq]`, et insertion automatique en fin de contenu (`placement: "append"`) pour un affichage sans intervention humaine.
 
+## Fiche d'identité du site
+
+Nom, description, organisation, logo, profils sociaux, raison sociale, SIRET, TVA, adresse, téléphone, e-mail et pages légales sont tenus par une bibliothèque commune aux extensions Graph'in, embarquée dans `includes/graphin-identity/` (voir son README). Écran : Réglages → Identité du site.
+
 ## Structure
 
 ```
