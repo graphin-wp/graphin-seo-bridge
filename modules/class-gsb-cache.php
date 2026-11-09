@@ -4,8 +4,8 @@
  *
  * Éteint par défaut. Une fois activé (Réglages → SEO Bridge) :
  * - bloc .htaccess (Apache) qui donne une durée de cache aux images, polices, CSS et JS ;
- * - en-tête Cache-Control sur les pages publiques, pour les visiteurs anonymes seulement,
- *   avec revalidation à chaque visite (aucune page n'est servie périmée).
+ * - pages publiques des visiteurs anonymes : Cache-Control avec revalidation et ETag ;
+ *   si la page n'a pas changé, réponse 304 sans corps (aucune page n'est servie périmée).
  * Ce n'est pas un cache de pages : le serveur génère toujours la page.
  */
 
@@ -22,6 +22,7 @@ final class GSB_Cache
     {
         if (self::enabled()) {
             add_filter('wp_headers', [__CLASS__, 'page_headers'], 20);
+            add_action('template_redirect', [__CLASS__, 'start_etag'], 0);
         }
     }
 
@@ -46,18 +47,62 @@ final class GSB_Cache
                 return $headers;
             }
         }
+        if (self::anonymous_page_request()) {
+            $headers['Cache-Control'] = 'max-age=0, must-revalidate';
+        }
+        return $headers;
+    }
+
+    /** Page publique demandée en GET par un visiteur anonyme, sans contenu personnalisé. */
+    private static function anonymous_page_request(): bool
+    {
         if (is_admin() || is_user_logged_in() || is_preview() || is_search() || is_404() || is_feed()
             || post_password_required() || (defined('DONOTCACHEPAGE') && DONOTCACHEPAGE)
             || !isset($_SERVER['REQUEST_METHOD']) || 'GET' !== $_SERVER['REQUEST_METHOD']) {
-            return $headers;
+            return false;
         }
         foreach (array_keys($_COOKIE) as $cookie) {
             if (preg_match('/^(wordpress_logged_in|comment_author|wp-postpass|woocommerce_|wp_woocommerce_)/', (string) $cookie)) {
-                return $headers;
+                return false;
             }
         }
-        $headers['Cache-Control'] = 'max-age=0, must-revalidate';
-        return $headers;
+        return true;
+    }
+
+    /* ═══════════════════════════ ETag et réponse 304 ═══════════════════════════ */
+
+    public static function start_etag()
+    {
+        if (self::anonymous_page_request()) {
+            ob_start([__CLASS__, 'etag_callback']);
+        }
+    }
+
+    /**
+     * Signe la page avec un ETag (empreinte du HTML). Si le navigateur la connaît déjà
+     * et que rien n'a changé, répond 304 sans renvoyer le corps. Jamais de page périmée.
+     */
+    public static function etag_callback($html)
+    {
+        if ('' === $html || 200 !== http_response_code()) {
+            return $html;
+        }
+        foreach (headers_list() as $line) {
+            if (0 === stripos($line, 'ETag:')) {
+                return $html;
+            }
+        }
+        $etag = 'W/"' . md5($html) . '"';
+        header('ETag: ' . $etag);
+        $sent = isset($_SERVER['HTTP_IF_NONE_MATCH']) ? (string) wp_unslash($_SERVER['HTTP_IF_NONE_MATCH']) : '';
+        foreach (explode(',', $sent) as $candidate) {
+            /* Apache (mod_deflate) ajoute -gzip ou -br à l'ETag. */
+            if (preg_replace('/-(gzip|br)"$/', '"', trim($candidate)) === $etag) {
+                http_response_code(304);
+                return '';
+            }
+        }
+        return $html;
     }
 
     /* ═══════════════════════════ .htaccess ═══════════════════════════ */

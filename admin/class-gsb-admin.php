@@ -339,7 +339,7 @@ final class GSB_Admin
             </form>
 
             <h2 class="title" id="gsb-cache">Cache navigateur</h2>
-            <p>Donne une durée de cache aux images (6 mois), polices (1 an), CSS et JS (30 jours) via le <code>.htaccess</code>, et ajoute un en-tête <code>Cache-Control</code> aux pages publiques des visiteurs anonymes (revalidation à chaque visite, aucune page périmée). Ce n'est pas un cache de pages : WordPress génère toujours la page.</p>
+            <p>Donne une durée de cache aux images (6 mois), polices (1 an), CSS et JS (30 jours) via le <code>.htaccess</code>, et ajoute un en-tête <code>Cache-Control</code> aux pages publiques des visiteurs anonymes (revalidation + ETag, réponse 304 si la page n\'a pas changé, aucune page périmée). Ce n'est pas un cache de pages : WordPress génère toujours la page.</p>
             <p>État : <strong><?php echo GSB_Cache::enabled() ? 'activé' : 'désactivé'; ?></strong>
                 — bloc .htaccess : <strong><?php echo 'present' === GSB_Cache::htaccess_status() ? 'présent' : 'absent'; ?></strong></p>
             <form method="post" style="margin:0 0 10px;">
