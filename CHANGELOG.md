@@ -8,7 +8,7 @@ ajouter une entrée ici, puis Commit et Push dans GitHub Desktop.
 
 Nouveau module Cache navigateur (éteint par défaut, bouton dans Réglages → SEO Bridge).
 - Bloc .htaccess (Apache) : Cache-Control sur les images (6 mois), polices (1 an), CSS et JS (30 jours). Retiré à la désactivation de l'option ou de l'extension.
-- En-tête Cache-Control « max-age=0, must-revalidate » sur les pages publiques des visiteurs anonymes (jamais connecté, recherche, 404, flux, aperçu, page protégée, cookies WooCommerce ou commentaire). Fait passer le test « en-tête de cache client » de Santé du site.
+- Pages publiques des visiteurs anonymes (jamais connecté, recherche, 404, flux, aperçu, page protégée, cookies WooCommerce ou commentaire) : Cache-Control « max-age=0, must-revalidate » et ETag (empreinte du HTML). Si la page n'a pas changé, réponse 304 sans corps. Aucune page périmée. L'ETag fait passer le test « en-tête de cache client » de Santé du site (le cœur exige max-age supérieur à 0, un ETag suffit).
 - Ce n'est pas un cache de pages : le test « extension de cache de pages » reste signalé.
 
 ## 0.6.1 (2026-10-26)
