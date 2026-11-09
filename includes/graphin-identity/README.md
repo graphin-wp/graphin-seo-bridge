@@ -15,9 +15,10 @@ Ne jamais changer la forme de `load.php` : une ancienne copie et une nouvelle do
 ```php
 require_once __DIR__ . '/includes/graphin-identity/load.php';
 graphin_identity_use( 'seo-bridge' ); // 'cookies', 'seo-bridge' ou 'agent-ready'
+add_filter( 'graphin_identity_legacy_seo-bridge', array( 'GSB_Standalone', 'legacy_identity' ) );
 ```
 
-`graphin_identity_use()` fait reprendre une fois les anciens réglages de l'extension (ils deviennent des saisies manuelles de la fiche).
+Le filtre `graphin_identity_legacy_{nom}` rend les anciens réglages de l'extension (champ de la fiche => valeur). Ils sont repris une seule fois, en saisie manuelle, sans écraser une saisie existante. Chaque extension garde ainsi la connaissance de ses propres options.
 
 ## Lire la fiche (après `plugins_loaded`)
 
@@ -30,7 +31,10 @@ Graphin_Identity::logo_image();        // array( url, largeur, hauteur )
 Graphin_Identity::postal_address();    // PostalAddress schema.org
 Graphin_Identity::schema_properties(); // legalName, vatID, identifier, address, telephone, email
 Graphin_Identity::set_manual( array( 'phone' => '02 40 12 34 56' ) ); // '' rend la main à l'automatique
+Graphin_Identity::fill_manual( array( 'phone' => '…' ) ); // seulement si le champ n'a pas de saisie
 ```
+
+La fiche calculée est gardée dans l'option `graphin_identity_cache` (une lecture par visite). Elle est recalculée quand une saisie ou une fouille change, quand un réglage lu change (nom, slogan, logo, Yoast, Rank Math, Enfold, extensions actives), quand une page change de statut, et au plus tard chaque jour.
 
 Filtre `graphin_identity` sur le tableau final ; filtre `graphin_identity_agencies` pour la liste des agences dont les crédits sont écartés de la fouille.
 

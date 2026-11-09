@@ -73,12 +73,6 @@ final class GSB_Standalone
         return [
             'enabled'             => false,
             'separator'           => '-',
-            'site_name'           => '',
-            'site_description'    => '',
-            'org_name'            => '',
-            'org_logo'            => '',
-            'same_as'             => [],
-            'facebook'            => '',
             'author_noindex'      => true,
             'attachment_redirect' => true,
             'imported_from'       => '',
@@ -89,20 +83,37 @@ final class GSB_Standalone
     {
         if (null === self::$settings) {
             $stored         = get_option(self::OPT, []);
-            $stored         = is_array($stored) ? array_diff_key(array_intersect_key($stored, self::defaults()), self::IDENTITY_KEYS) : [];
-            self::$settings = array_merge(self::defaults(), $stored);
+            self::$settings = array_merge(self::defaults(), is_array($stored) ? array_intersect_key($stored, self::defaults()) : []);
         }
         return self::$settings;
     }
 
-    /** Valeurs de la fiche d'identité, sous les clés historiques de SEO Bridge (API REST). */
-    public static function identity_settings(): array
+    /**
+     * Réglages exposés par l'API REST : ceux de SEO Bridge, les saisies de la
+     * fiche d'identité sous les clés historiques (vide = automatique, comme
+     * avant) et, en lecture seule, la fiche complète sous « identity ».
+     */
+    public static function public_settings(): array
     {
-        $out = [];
+        $manual = Graphin_Identity::manual();
+        $out    = self::settings();
         foreach (self::IDENTITY_KEYS as $key => $field) {
-            $out[$key] = graphin_identity_get($field, 'same_as' === $field ? [] : '');
+            $out[$key] = $manual[$field] ?? ('same_as' === $field ? [] : '');
         }
+        $out['identity'] = Graphin_Identity::all();
         return $out;
+    }
+
+    /** Anciens réglages d'identité de SEO Bridge 0.7, repris une fois par la fiche (filtre graphin_identity_legacy_seo-bridge). */
+    public static function legacy_identity(array $values): array
+    {
+        $stored = get_option(self::OPT, []);
+        foreach (self::IDENTITY_KEYS as $key => $field) {
+            if (is_array($stored) && isset($stored[$key])) {
+                $values[$field] = $stored[$key];
+            }
+        }
+        return $values;
     }
 
     /**
@@ -137,19 +148,12 @@ final class GSB_Standalone
         update_option(self::OPT, $clean, true);
         self::$settings = null;
         self::$cache    = [];
-        return array_merge(self::settings(), self::identity_settings());
+        return self::public_settings();
     }
 
     public static function active(): bool
     {
         return (bool) self::settings()['enabled'];
-    }
-
-    /** Une image se désigne par l'identifiant du fichier joint ou par son URL. */
-    public static function clean_image_ref(string $ref): string
-    {
-        $ref = trim($ref);
-        return ctype_digit($ref) ? $ref : esc_url_raw($ref);
     }
 
     /** Extension SEO concurrente active ('yoast', 'rankmath' ou ''). */
@@ -653,23 +657,18 @@ final class GSB_Standalone
                 GSB_Meta::set_default_image_id($default_id);
             }
 
-            /* Fiche d'identité : les valeurs de Yoast ne remplissent que les champs sans saisie. */
-            $manual   = Graphin_Identity::manual();
-            $identity = [];
-            foreach ([
+            /*
+             * Fiche d'identité : la fiche lit déjà Yoast à la volée, mais on fige
+             * ses valeurs en saisie (champs encore vides seulement) pour qu'elles
+             * survivent à une suppression de Yoast avec effacement de ses données.
+             */
+            Graphin_Identity::fill_manual([
                 'name'     => (string) $o('website_name', ''),
                 'org_name' => (string) $o('company_name', ''),
                 'logo'     => $logo,
-                'same_as'  => array_values(array_unique(array_filter($same_as))),
+                'same_as'  => $same_as,
                 'facebook' => $fb,
-            ] as $field => $value) {
-                if (!empty($value) && !isset($manual[$field])) {
-                    $identity[$field] = $value;
-                }
-            }
-            if ($identity) {
-                Graphin_Identity::set_manual($identity);
-            }
+            ]);
 
             self::save_settings([
                 'separator'           => $sep_map[(string) $o('separator', 'sc-dash')] ?? '-',
@@ -677,7 +676,7 @@ final class GSB_Standalone
                 'attachment_redirect' => (bool) $o('disable-attachment', true),
                 'imported_from'       => 'yoast',
             ]);
-            $report['settings'] = array_merge(self::settings(), self::identity_settings());
+            $report['settings'] = self::public_settings();
 
             $types = get_post_types(['public' => true], 'names');
             unset($types['attachment']);

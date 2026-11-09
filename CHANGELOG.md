@@ -10,9 +10,9 @@ Fiche d'identité du site commune aux extensions Graph'in (Réglages → Identit
 - Nom du site, description, organisation, logo, profils sameAs et page Facebook viennent de la fiche, qui se remplit seule : saisie manuelle, puis Yoast ou Rank Math (lus même désactivés), puis WordPress et le thème (logo, icônes sociales d'Enfold), puis fouille du site (mentions légales, page contact, pied de page de l'accueil).
 - Les valeurs déjà saisies dans SEO Bridge deviennent des saisies de la fiche à la mise à jour : rien ne change dans les balises publiées.
 - Graphe Schema, nœud Organization : raison sociale (legalName), SIRET (identifier), TVA (vatID), adresse, téléphone et e-mail quand ils sont connus.
-- L'API REST `/meta/settings` garde ses clés (`site_name`, `org_name`, `same_as`…) : elles lisent et écrivent dans la fiche.
+- L'API REST `/meta/settings` garde ses clés (`site_name`, `org_name`, `same_as`…) : elles lisent et écrivent les saisies de la fiche (vide = automatique, comme avant). La fiche complète, valeurs automatiques comprises, est ajoutée en lecture sous `identity`.
 - Le slogan posé par défaut par WordPress (« Un site utilisant WordPress ») n'est plus pris pour une description.
-- Import Yoast : nom, organisation, logo et profils ne remplissent que les champs de la fiche encore vides.
+- Import Yoast : nom, organisation, logo et profils sont figés en saisie dans les champs encore vides, pour survivre à une suppression de Yoast avec effacement de ses données.
 
 ## 0.7.0 (2026-11-09)
 

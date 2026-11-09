@@ -24,6 +24,9 @@ class Graphin_Identity_Scan {
 	/** Hébergeurs courants : une ligne qui les cite n'est jamais l'adresse du client. */
 	const HOSTS_RE = '/\b(ovh|o2switch|ionos|1&1|hostinger|infomaniak|gandi|planethoster|siteground|kinsta|wp ?engine|lws|hostpapa|amazon web services|aws|google cloud|scaleway|online sas|alwaysdata|nuxit|ex2|phpnet|wix|squarespace|shopify|automattic|wordpress\.com)\b/iu';
 
+	/** Code à retirer avant toute lecture de texte. */
+	const CODE_RE = '#<(script|style|noscript|template)\b.*?</\1>#is';
+
 	/* ═══════════════════════════ Lancement ═══════════════════════════ */
 
 	public static function run() {
@@ -48,8 +51,8 @@ class Graphin_Identity_Scan {
 		$footer = '' !== $front ? self::footer_html( $front ) : '';
 
 		$sets = array(
-			'Mentions légales' => array( $legal, isset( $pages['legal_page'] ) ? get_permalink( $pages['legal_page'] ) : '' ),
-			'Page contact'     => array( $contact, isset( $pages['contact_page'] ) ? get_permalink( $pages['contact_page'] ) : '' ),
+			'Mentions légales' => array( $legal, isset( $found['legal_page'] ) ? $found['legal_page']['url'] : '' ),
+			'Page contact'     => array( $contact, isset( $found['contact_page'] ) ? $found['contact_page']['url'] : '' ),
 			'Pied de page'     => array( $footer, $home ),
 		);
 		$extracted = array();
@@ -60,13 +63,15 @@ class Graphin_Identity_Scan {
 		}
 
 		/* Identifiants légaux : mentions légales d'abord. Coordonnées : page contact d'abord. */
-		$order = array(
-			'legal_name' => array( 'Mentions légales', 'Pied de page', 'Page contact' ),
-			'siret'      => array( 'Mentions légales', 'Pied de page', 'Page contact' ),
-			'vat'        => array( 'Mentions légales', 'Pied de page', 'Page contact' ),
-			'address'    => array( 'Page contact', 'Pied de page', 'Mentions légales' ),
-			'phone'      => array( 'Page contact', 'Pied de page', 'Mentions légales' ),
-			'email'      => array( 'Page contact', 'Pied de page', 'Mentions légales' ),
+		$legal_first   = array( 'Mentions légales', 'Pied de page', 'Page contact' );
+		$contact_first = array_reverse( $legal_first );
+		$order         = array(
+			'legal_name' => $legal_first,
+			'siret'      => $legal_first,
+			'vat'        => $legal_first,
+			'address'    => $contact_first,
+			'phone'      => $contact_first,
+			'email'      => $contact_first,
 		);
 		foreach ( $order as $key => $labels ) {
 			foreach ( $labels as $label ) {
@@ -132,26 +137,27 @@ class Graphin_Identity_Scan {
 
 	/** Pages publiées repérées : le titre le plus court gagne (« Contact » plutôt que « Formulaire de contact pro »). */
 	public static function find_pages() {
-		$ids  = get_posts(
+		$pages = get_posts(
 			array(
-				'post_type'      => 'page',
-				'post_status'    => 'publish',
-				'posts_per_page' => 500,
-				'fields'         => 'ids',
-				'no_found_rows'  => true,
-				'orderby'        => 'menu_order',
-				'order'          => 'ASC',
+				'post_type'              => 'page',
+				'post_status'            => 'publish',
+				'posts_per_page'         => 500,
+				'no_found_rows'          => true,
+				'update_post_meta_cache' => false,
+				'update_post_term_cache' => false,
+				'orderby'                => 'menu_order',
+				'order'                  => 'ASC',
 			)
 		);
 		$best = array();
-		foreach ( (array) $ids as $id ) {
-			$title = (string) get_post_field( 'post_title', $id, 'raw' );
-			$kind  = self::page_kind( $title, (string) get_post_field( 'post_name', $id, 'raw' ) );
+		foreach ( (array) $pages as $page ) {
+			$title = (string) $page->post_title;
+			$kind  = self::page_kind( $title, (string) $page->post_name );
 			if ( '' === $kind ) {
 				continue;
 			}
 			if ( ! isset( $best[ $kind ] ) || mb_strlen( $title ) < $best[ $kind ][1] ) {
-				$best[ $kind ] = array( (int) $id, mb_strlen( $title ) );
+				$best[ $kind ] = array( (int) $page->ID, mb_strlen( $title ) );
 			}
 		}
 		$out = array();
@@ -216,7 +222,7 @@ class Graphin_Identity_Scan {
 
 	/** Pied de page de l'accueil ; à défaut, le dernier quart de la page. */
 	public static function footer_html( $html ) {
-		$html = preg_replace( '#<(script|style|noscript|template)\b.*?</\1>#is', ' ', $html );
+		$html = preg_replace( self::CODE_RE, ' ', $html );
 		$pos  = self::footer_pos( $html );
 		if ( false === $pos ) {
 			$pos = (int) floor( strlen( $html ) * 0.75 );
@@ -228,7 +234,7 @@ class Graphin_Identity_Scan {
 
 	/** HTML (ou contenu à shortcodes) → texte, une ligne par bloc. */
 	public static function text( $html ) {
-		$html = preg_replace( '#<(script|style|noscript|template)\b.*?</\1>#is', ' ', (string) $html );
+		$html = preg_replace( self::CODE_RE, ' ', (string) $html );
 		$html = preg_replace( '/\[\/?[a-zA-Z_][\w\-]*(\s[^\]]*)?\]/', "\n", $html );
 		$html = preg_replace( '#<br\s*/?>|</(p|div|li|h[1-6]|tr|td|th|section|article|address|dd|dt)>#i', "\n", $html );
 		$text = html_entity_decode( wp_strip_all_tags( $html ), ENT_QUOTES | ENT_HTML5, 'UTF-8' );
@@ -243,20 +249,27 @@ class Graphin_Identity_Scan {
 		return implode( "\n", $out );
 	}
 
+	/**
+	 * Faut-il garder ce morceau de texte ? Met à jour $state : un bloc
+	 * hébergeur ou crédits passe à 'other', un bloc éditeur revient à 'owner'.
+	 */
+	private static function keep_line( $t, &$state, $agency ) {
+		if ( preg_match( self::OTHER_RE, $t ) || preg_match( self::HOSTS_RE, $t ) ) {
+			$state = 'other';
+			return false;
+		}
+		if ( preg_match( self::OWNER_RE, $t ) ) {
+			$state = 'owner';
+		}
+		return 'owner' === $state && ( '' === $agency || ! preg_match( $agency, $t ) );
+	}
+
 	/** Lignes qui parlent de l'éditeur du site. */
-	public static function owner_lines( $text, $own_host = '' ) {
-		$state  = 'owner';
-		$out    = array();
-		$agency = self::agency_re( $own_host );
+	public static function owner_lines( $text, $agency ) {
+		$state = 'owner';
+		$out   = array();
 		foreach ( explode( "\n", $text ) as $line ) {
-			if ( preg_match( self::OTHER_RE, $line ) || preg_match( self::HOSTS_RE, $line ) ) {
-				$state = 'other';
-				continue;
-			}
-			if ( preg_match( self::OWNER_RE, $line ) ) {
-				$state = 'owner';
-			}
-			if ( 'owner' === $state && ( '' === $agency || ! preg_match( $agency, $line ) ) ) {
+			if ( self::keep_line( $line, $state, $agency ) ) {
 				$out[] = $line;
 			}
 		}
@@ -267,7 +280,7 @@ class Graphin_Identity_Scan {
 	 * Agences web dont le nom figure dans les crédits : leurs lignes sont
 	 * écartées, sauf sur leur propre site. Filtre graphin_identity_agencies.
 	 */
-	private static function agency_re( $own_host ) {
+	public static function agency_re( $own_host ) {
 		$agencies = (array) apply_filters( 'graphin_identity_agencies', array( 'graph-in.fr' => 'graph[\'’ -]?in' ) );
 		$parts    = array();
 		foreach ( $agencies as $host => $re ) {
@@ -283,59 +296,29 @@ class Graphin_Identity_Scan {
 
 	/** Valeurs trouvées dans un bloc HTML : legal_name, siret, vat, address, phone, email. */
 	public static function extract( $html, $own_host = '' ) {
-		$lines = self::owner_lines( self::text( $html ), $own_host );
-		$text  = implode( "\n", $lines );
-		$owner = self::owner_html( $html, $own_host );
-		$out   = array();
-
-		$siret = self::siret( $text );
-		if ( '' !== $siret ) {
-			$out['siret'] = $siret;
-		}
-		$vat = self::vat( $text );
-		if ( '' !== $vat ) {
-			$out['vat'] = $vat;
-		}
-		$name = self::legal_name( $lines );
-		if ( '' !== $name ) {
-			$out['legal_name'] = $name;
-		}
-		$addr = self::address( $lines );
-		if ( $addr ) {
-			$out['address'] = $addr;
-		}
-		$phone = self::phone( $owner, $text );
-		if ( '' !== $phone ) {
-			$out['phone'] = $phone;
-		}
-		$email = self::email( $owner, $text, $own_host );
-		if ( '' !== $email ) {
-			$out['email'] = $email;
-		}
-		return $out;
+		$agency = self::agency_re( $own_host );
+		$lines  = self::owner_lines( self::text( $html ), $agency );
+		$text   = implode( "\n", $lines );
+		$owner  = self::owner_html( $html, $agency );
+		return array_filter(
+			array(
+				'siret'      => self::siret( $text ),
+				'vat'        => self::vat( $text ),
+				'legal_name' => self::legal_name( $lines ),
+				'address'    => self::address( $lines ),
+				'phone'      => self::phone( $owner, $text ),
+				'email'      => self::email( $owner, $text, $own_host ),
+			)
+		);
 	}
 
 	/** Le HTML privé des blocs hébergeur et crédits (pour lire les liens tel: et mailto:). */
-	private static function owner_html( $html, $own_host ) {
-		$keep = array();
-		$all  = preg_split( '#(?=<(?:p|div|li|h[1-6]|tr|section|address|br)\b)#i', (string) $html );
-		$agency = self::agency_re( $own_host );
-		$state  = 'owner';
-		foreach ( $all as $chunk ) {
+	private static function owner_html( $html, $agency ) {
+		$keep  = array();
+		$state = 'owner';
+		foreach ( preg_split( '#(?=<(?:p|div|li|h[1-6]|tr|section|address|br)\b)#i', (string) $html ) as $chunk ) {
 			$t = trim( self::text( $chunk ) );
-			if ( '' !== $t ) {
-				if ( preg_match( self::OTHER_RE, $t ) || preg_match( self::HOSTS_RE, $t ) ) {
-					$state = 'other';
-					continue;
-				}
-				if ( preg_match( self::OWNER_RE, $t ) ) {
-					$state = 'owner';
-				}
-				if ( '' !== $agency && preg_match( $agency, $t ) ) {
-					continue;
-				}
-			}
-			if ( 'owner' === $state ) {
+			if ( '' === $t ? 'owner' === $state : self::keep_line( $t, $state, $agency ) ) {
 				$keep[] = $chunk;
 			}
 		}
@@ -586,7 +569,7 @@ class Graphin_Identity_Scan {
 				continue;
 			}
 			$clean = 'https://' . $host . $path;
-			$key   = strtolower( preg_replace( '/^(www\.|m\.)/', '', $host ) . $path );
+			$key   = Graphin_Identity::url_key( $clean );
 			if ( ! isset( $seen[ $key ] ) ) {
 				$seen[ $key ] = true;
 				$out[]        = $clean;
