@@ -22,21 +22,30 @@ require_once __DIR__ . '/class-graphin-identity-admin.php';
 class Graphin_Identity {
 
 	const OPTION    = 'graphin_identity';
+	const CACHE     = 'graphin_identity_cache';
 	const SCAN_HOOK = 'graphin_identity_scan';
+
+	/** Réglages lus par les sources automatiques : les modifier recalcule la fiche. */
+	const WATCHED = array( 'blogname', 'blogdescription', 'site_icon', 'wp_page_for_privacy_policy', 'active_plugins', 'wpseo_titles', 'wpseo_social', 'rank-math-options-titles' );
 
 	/** Slogans posés par l'installation de WordPress : ce n'est pas une description. */
 	const DEFAULT_TAGLINES = array( 'just another wordpress site', 'un site utilisant wordpress', 'juste un autre site wordpress', 'un nouveau site wordpress' );
 
 	private static $resolved = null;
 	private static $sources  = array();
+	private static $fields   = null;
 
 	/* ═══════════════════════════ Démarrage ═══════════════════════════ */
 
-	public static function init( $dir ) {
+	public static function init() {
 		add_action( self::SCAN_HOOK, array( 'Graphin_Identity_Scan', 'run' ) );
 		add_action( 'save_post_page', array( __CLASS__, 'on_save_page' ), 20, 2 );
-		add_action( 'update_option_blogname', array( __CLASS__, 'flush' ) );
-		add_action( 'update_option_blogdescription', array( __CLASS__, 'flush' ) );
+		foreach ( array( 'added_option', 'updated_option', 'deleted_option' ) as $hook ) {
+			add_action( $hook, array( __CLASS__, 'on_option' ) );
+		}
+		add_action( 'transition_post_status', array( __CLASS__, 'on_post_status' ), 10, 3 );
+		add_action( 'customize_save_after', array( __CLASS__, 'flush' ) );
+		add_action( 'switch_theme', array( __CLASS__, 'flush' ) );
 		if ( is_admin() ) {
 			Graphin_Identity_Admin::init();
 		}
@@ -47,7 +56,10 @@ class Graphin_Identity {
 
 	/** Définition des champs, dans l'ordre de l'écran de réglage. */
 	public static function fields() {
-		return array(
+		if ( null !== self::$fields ) {
+			return self::$fields;
+		}
+		return self::$fields = array(
 			'name'         => array( 'label' => 'Nom du site', 'type' => 'text' ),
 			'description'  => array( 'label' => 'Description du site', 'type' => 'text', 'help' => 'Une phrase qui dit ce que fait la structure.' ),
 			'org_name'     => array( 'label' => 'Nom de l’organisation', 'type' => 'text', 'help' => 'Nom commercial, tel qu’il doit apparaître dans Google.' ),
@@ -99,11 +111,11 @@ class Graphin_Identity {
 				$out = array();
 				foreach ( (array) $value as $u ) {
 					$u = esc_url_raw( trim( (string) $u ) );
-					if ( '' !== $u && ! in_array( $u, $out, true ) ) {
+					if ( '' !== $u ) {
 						$out[] = $u;
 					}
 				}
-				return $out;
+				return self::merge_urls( array(), $out );
 			case 'page':
 				return absint( $value );
 			case 'url':
@@ -148,15 +160,49 @@ class Graphin_Identity {
 		self::flush();
 	}
 
+	/** Oublie la fiche calculée (en mémoire et en base) : elle sera recalculée à la prochaine lecture. */
 	public static function flush() {
 		self::$resolved = null;
 		self::$sources  = array();
+		delete_option( self::CACHE );
+	}
+
+	public static function on_option( $option ) {
+		if ( in_array( $option, self::WATCHED, true ) || 0 === strpos( (string) $option, 'theme_mods_' ) || 0 === strpos( (string) $option, 'avia_options_' ) ) {
+			self::flush();
+		}
+	}
+
+	/** Une page publiée ou dépubliée peut changer les pages légales retenues. */
+	public static function on_post_status( $new, $old, $post ) {
+		if ( $new !== $old && $post && 'page' === $post->post_type ) {
+			self::flush();
+		}
 	}
 
 	/** Saisies manuelles seules. */
 	public static function manual() {
 		$d = self::data();
 		return (array) $d['manual'];
+	}
+
+	/**
+	 * Ajoute des valeurs aux saisies manuelles d'un tableau de données, sans
+	 * écraser une saisie existante ni enregistrer de valeur vide.
+	 */
+	private static function fill( array $d, array $values ) {
+		foreach ( $values as $k => $v ) {
+			$clean = self::sanitize( $k, $v );
+			if ( null !== $clean && ! self::is_blank_value( $clean ) && ! isset( $d['manual'][ $k ] ) ) {
+				$d['manual'][ $k ] = $clean;
+			}
+		}
+		return $d;
+	}
+
+	/** Remplit les champs encore sans saisie (reprise d'un import, d'une ancienne extension). */
+	public static function fill_manual( array $values ) {
+		self::save( self::fill( self::data(), $values ) );
 	}
 
 	/**
@@ -193,7 +239,9 @@ class Graphin_Identity {
 	/**
 	 * Chaque extension qui embarque la fiche apporte ses anciens réglages une
 	 * seule fois : ils deviennent des saisies manuelles, sauf si le champ en a
-	 * déjà une. Rien ne change donc à ce qui est publié.
+	 * déjà une. Rien ne change donc à ce qui est publié. L'extension fournit
+	 * elle-même ses anciennes valeurs par le filtre graphin_identity_legacy_{nom}
+	 * (champ de la fiche => valeur).
 	 */
 	public static function adopt() {
 		$first     = false === get_option( self::OPTION, false );
@@ -204,12 +252,7 @@ class Graphin_Identity {
 			if ( ! empty( $d['adopted'][ $c ] ) ) {
 				continue;
 			}
-			foreach ( self::legacy( $c ) as $k => $v ) {
-				$clean = self::sanitize( $k, $v );
-				if ( null !== $clean && ! self::is_blank_value( $clean ) && ! isset( $d['manual'][ $k ] ) ) {
-					$d['manual'][ $k ] = $clean;
-				}
-			}
+			$d                  = self::fill( $d, (array) apply_filters( 'graphin_identity_legacy_' . $c, array() ) );
 			$d['adopted'][ $c ] = time();
 			$changed            = true;
 		}
@@ -219,40 +262,6 @@ class Graphin_Identity {
 		if ( $first ) {
 			self::schedule_scan( 5 );
 		}
-	}
-
-	/** Anciens réglages de chaque extension Graph'in, lus directement en base. */
-	public static function legacy( $consumer ) {
-		$out = array();
-		if ( 'seo-bridge' === $consumer ) {
-			$o = get_option( 'graphin_seo_meta', array() );
-			if ( is_array( $o ) ) {
-				$map = array( 'site_name' => 'name', 'site_description' => 'description', 'org_name' => 'org_name', 'org_logo' => 'logo', 'same_as' => 'same_as', 'facebook' => 'facebook' );
-				foreach ( $map as $old => $new ) {
-					if ( isset( $o[ $old ] ) ) {
-						$out[ $new ] = $o[ $old ];
-					}
-				}
-			}
-		} elseif ( 'cookies' === $consumer ) {
-			$o = get_option( 'gcook_settings', array() );
-			if ( is_array( $o ) && ! empty( $o['privacy_page'] ) && (int) $o['privacy_page'] !== (int) get_option( 'wp_page_for_privacy_policy', 0 ) ) {
-				$out['privacy_page'] = (int) $o['privacy_page'];
-			}
-		} elseif ( 'agent-ready' === $consumer ) {
-			$o = get_option( 'graphin_ar_options', array() );
-			if ( is_array( $o ) ) {
-				foreach ( array( 'org_name' => 'org_name', 'org_logo' => 'logo', 'org_phone' => 'phone' ) as $old => $new ) {
-					if ( isset( $o[ $old ] ) ) {
-						$out[ $new ] = $o[ $old ];
-					}
-				}
-				if ( ! empty( $o['org_address'] ) ) {
-					$out = array_merge( $out, self::split_address( (string) $o['org_address'] ) );
-				}
-			}
-		}
-		return $out;
 	}
 
 	/** « 12 rue des Lilas, 44150 Ancenis » → rue, code postal, ville. */
@@ -269,10 +278,26 @@ class Graphin_Identity {
 	/** Yoast SEO et Rank Math, actif en premier ; leurs réglages restent en base même désactivés. */
 	private static function seo_layers() {
 		$active = (array) get_option( 'active_plugins', array() );
-		$yoast  = defined( 'WPSEO_VERSION' ) || in_array( 'wordpress-seo/wp-seo.php', $active, true ) || in_array( 'wordpress-seo-premium/wp-seo-premium.php', $active, true );
-		$rm     = self::rank_math();
-		$yo     = self::yoast();
-		return $yoast || ! ( defined( 'RANK_MATH_VERSION' ) || in_array( 'seo-by-rank-math/rank-math.php', $active, true ) ) ? array( $yo, $rm ) : array( $rm, $yo );
+		if ( is_multisite() ) {
+			$active = array_merge( $active, array_keys( (array) get_site_option( 'active_sitewide_plugins', array() ) ) );
+		}
+		$yoast    = defined( 'WPSEO_VERSION' ) || in_array( 'wordpress-seo/wp-seo.php', $active, true ) || in_array( 'wordpress-seo-premium/wp-seo-premium.php', $active, true );
+		$rm_first = ! $yoast && ( defined( 'RANK_MATH_VERSION' ) || in_array( 'seo-by-rank-math/rank-math.php', $active, true ) );
+		return $rm_first ? array( self::rank_math(), self::yoast() ) : array( self::yoast(), self::rank_math() );
+	}
+
+	/** Valeur texte d'un tableau de réglages. */
+	private static function opt( $a, $k ) {
+		return isset( $a[ $k ] ) && is_scalar( $a[ $k ] ) ? trim( (string) $a[ $k ] ) : '';
+	}
+
+	/** Profils d'une extension SEO : Facebook, compte X (URL ou @nom), autres URL. */
+	private static function profiles( $fb, $tw, array $extra ) {
+		$same = '' !== $fb ? array( $fb ) : array();
+		if ( '' !== $tw ) {
+			$same[] = 0 === strpos( $tw, 'http' ) ? $tw : 'https://x.com/' . ltrim( $tw, '@' );
+		}
+		return array_merge( $same, $extra );
 	}
 
 	private static function no_vars( $s ) {
@@ -281,79 +306,47 @@ class Graphin_Identity {
 	}
 
 	private static function yoast() {
-		$t = get_option( 'wpseo_titles', array() );
-		$s = get_option( 'wpseo_social', array() );
-		$t = is_array( $t ) ? $t : array();
-		$s = is_array( $s ) ? $s : array();
-		$g = function ( $a, $k ) {
-			return isset( $a[ $k ] ) && is_scalar( $a[ $k ] ) ? trim( (string) $a[ $k ] ) : '';
-		};
-		$out     = array();
-		$company = 'person' !== $g( $t, 'company_or_person' );
-		$out['name']        = $g( $t, 'website_name' );
-		$out['description'] = self::no_vars( $g( $t, 'metadesc-home-wpseo' ) );
-		if ( $company ) {
-			$out['org_name'] = $g( $t, 'company_name' );
-			$logo_id         = (int) $g( $t, 'company_logo_id' );
-			$out['logo']     = $logo_id ? (string) $logo_id : $g( $t, 'company_logo' );
+		$t   = (array) get_option( 'wpseo_titles', array() );
+		$s   = (array) get_option( 'wpseo_social', array() );
+		$out = array(
+			'name'        => self::opt( $t, 'website_name' ),
+			'description' => self::no_vars( self::opt( $t, 'metadesc-home-wpseo' ) ),
+			'facebook'    => self::opt( $s, 'facebook_site' ),
+		);
+		if ( 'person' !== self::opt( $t, 'company_or_person' ) ) {
+			$out['org_name'] = self::opt( $t, 'company_name' );
+			$out['logo']     = (int) self::opt( $t, 'company_logo_id' ) ? self::opt( $t, 'company_logo_id' ) : self::opt( $t, 'company_logo' );
 		}
-		$fb      = $g( $s, 'facebook_site' );
-		$same    = array();
-		if ( '' !== $fb ) {
-			$same[] = $fb;
-		}
-		$tw = $g( $s, 'twitter_site' );
-		if ( '' !== $tw ) {
-			$same[] = 0 === strpos( $tw, 'http' ) ? $tw : 'https://x.com/' . ltrim( $tw, '@' );
-		}
-		if ( ! empty( $s['other_social_urls'] ) && is_array( $s['other_social_urls'] ) ) {
-			$same = array_merge( $same, $s['other_social_urls'] );
-		}
-		$out['same_as']  = $same;
-		$out['facebook'] = $fb;
+		$extra          = isset( $s['other_social_urls'] ) && is_array( $s['other_social_urls'] ) ? $s['other_social_urls'] : array();
+		$out['same_as'] = self::profiles( $out['facebook'], self::opt( $s, 'twitter_site' ), $extra );
 		return array( 'label' => 'Yoast', 'values' => $out );
 	}
 
 	private static function rank_math() {
-		$t = get_option( 'rank-math-options-titles', array() );
-		$t = is_array( $t ) ? $t : array();
-		$g = function ( $k ) use ( $t ) {
-			return isset( $t[ $k ] ) && is_scalar( $t[ $k ] ) ? trim( (string) $t[ $k ] ) : '';
-		};
-		$out                = array();
-		$out['name']        = $g( 'website_name' );
-		$out['description'] = self::no_vars( $g( 'homepage_description' ) );
-		if ( 'person' !== $g( 'knowledgegraph_type' ) ) {
-			$out['org_name'] = $g( 'knowledgegraph_name' );
-			$logo_id         = (int) $g( 'knowledgegraph_logo_id' );
-			$out['logo']     = $logo_id ? (string) $logo_id : $g( 'knowledgegraph_logo' );
+		$t   = (array) get_option( 'rank-math-options-titles', array() );
+		$out = array(
+			'name'        => self::opt( $t, 'website_name' ),
+			'description' => self::no_vars( self::opt( $t, 'homepage_description' ) ),
+			'email'       => self::opt( $t, 'email' ),
+			'phone'       => self::opt( $t, 'phone' ),
+			'facebook'    => self::opt( $t, 'social_url_facebook' ),
+		);
+		if ( 'person' !== self::opt( $t, 'knowledgegraph_type' ) ) {
+			$out['org_name'] = self::opt( $t, 'knowledgegraph_name' );
+			$out['logo']     = (int) self::opt( $t, 'knowledgegraph_logo_id' ) ? self::opt( $t, 'knowledgegraph_logo_id' ) : self::opt( $t, 'knowledgegraph_logo' );
 		}
-		$out['email'] = $g( 'email' );
 		if ( ! empty( $t['phone_numbers'] ) && is_array( $t['phone_numbers'] ) ) {
-			$first        = reset( $t['phone_numbers'] );
-			$out['phone'] = is_array( $first ) && isset( $first['number'] ) ? trim( (string) $first['number'] ) : '';
-		} else {
-			$out['phone'] = $g( 'phone' );
+			$out['phone'] = self::opt( (array) reset( $t['phone_numbers'] ), 'number' );
 		}
 		if ( ! empty( $t['local_address'] ) && is_array( $t['local_address'] ) ) {
 			$a                  = $t['local_address'];
-			$out['street']      = isset( $a['streetAddress'] ) ? trim( (string) $a['streetAddress'] ) : '';
-			$out['postal_code'] = isset( $a['postalCode'] ) ? trim( (string) $a['postalCode'] ) : '';
-			$out['city']        = isset( $a['addressLocality'] ) ? trim( (string) $a['addressLocality'] ) : '';
-			$out['country']     = isset( $a['addressCountry'] ) && 2 === strlen( trim( (string) $a['addressCountry'] ) ) ? trim( (string) $a['addressCountry'] ) : '';
+			$out['street']      = self::opt( $a, 'streetAddress' );
+			$out['postal_code'] = self::opt( $a, 'postalCode' );
+			$out['city']        = self::opt( $a, 'addressLocality' );
+			$out['country']     = 2 === strlen( self::opt( $a, 'addressCountry' ) ) ? self::opt( $a, 'addressCountry' ) : '';
 		}
-		$fb   = $g( 'social_url_facebook' );
-		$same = '' !== $fb ? array( $fb ) : array();
-		$tw   = $g( 'twitter_author_names' );
-		if ( '' !== $tw ) {
-			$same[] = 'https://x.com/' . ltrim( $tw, '@' );
-		}
-		$extra = $g( 'social_additional_profiles' );
-		if ( '' !== $extra ) {
-			$same = array_merge( $same, preg_split( '/\s+/', $extra ) );
-		}
-		$out['same_as']  = $same;
-		$out['facebook'] = $fb;
+		$extra          = self::opt( $t, 'social_additional_profiles' );
+		$out['same_as'] = self::profiles( $out['facebook'], self::opt( $t, 'twitter_author_names' ), '' !== $extra ? preg_split( '/\s+/', $extra ) : array() );
 		return array( 'label' => 'Rank Math', 'values' => $out );
 	}
 
@@ -404,7 +397,7 @@ class Graphin_Identity {
 		if ( 'enfold' !== strtolower( (string) get_template() ) ) {
 			return array();
 		}
-		foreach ( array( 'avia_options_enfold', 'avia_options_enfold_child' ) as $opt ) {
+		foreach ( array_unique( array( 'avia_options_enfold', 'avia_options_' . strtolower( (string) get_stylesheet() ), 'avia_options_enfold_child' ) ) as $opt ) {
 			$o = get_option( $opt );
 			if ( is_array( $o ) && isset( $o['avia'] ) && is_array( $o['avia'] ) ) {
 				return $o['avia'];
@@ -421,20 +414,11 @@ class Graphin_Identity {
 	 */
 	public static function resolve( $with_manual = true ) {
 		$d      = self::data();
-		$layers = array();
-		if ( $with_manual ) {
-			$manual = array();
-			foreach ( (array) $d['manual'] as $k => $v ) {
-				$manual[ $k ] = array( $v, 'Saisie' );
-			}
-			$layers[] = $manual;
-		}
+		$fields = self::fields();
+		$manual = $with_manual ? self::tag( (array) $d['manual'], 'Saisie' ) : array();
+		$layers = array( $manual );
 		foreach ( self::seo_layers() as $seo ) {
-			$l = array();
-			foreach ( $seo['values'] as $k => $v ) {
-				$l[ $k ] = array( $v, $seo['label'] );
-			}
-			$layers[] = $l;
+			$layers[] = self::tag( $seo['values'], $seo['label'] );
 		}
 		$layers[] = self::wp_layer();
 		$scan     = array();
@@ -447,46 +431,43 @@ class Graphin_Identity {
 
 		$values  = array();
 		$sources = array();
-		foreach ( array_keys( self::fields() ) as $key ) {
+		foreach ( $fields as $key => $f ) {
 			$values[ $key ]  = self::blank( $key );
 			$sources[ $key ] = '';
 			if ( 'same_as' === $key ) {
 				continue;
 			}
 			foreach ( $layers as $layer ) {
-				if ( isset( $layer[ $key ] ) ) {
-					$clean = self::sanitize( $key, $layer[ $key ][0] );
-					if ( ! self::is_blank_value( $clean ) && ( 'page' !== self::fields()[ $key ]['type'] || 'publish' === get_post_status( $clean ) ) ) {
-						$values[ $key ]  = $clean;
-						$sources[ $key ] = $layer[ $key ][1];
-						break;
-					}
+				if ( ! isset( $layer[ $key ] ) ) {
+					continue;
+				}
+				$clean = self::sanitize( $key, $layer[ $key ][0] );
+				if ( ! self::is_blank_value( $clean ) && ( 'page' !== $f['type'] || 'publish' === get_post_status( $clean ) ) ) {
+					$values[ $key ]  = $clean;
+					$sources[ $key ] = $layer[ $key ][1];
+					break;
 				}
 			}
 		}
 
 		/* Profils : la saisie manuelle remplace tout, sinon on réunit les sources. */
-		$labels = array();
-		foreach ( $layers as $i => $layer ) {
-			if ( ! isset( $layer['same_as'] ) ) {
-				continue;
+		if ( isset( $manual['same_as'] ) ) {
+			$values['same_as']  = self::sanitize( 'same_as', $manual['same_as'][0] );
+			$sources['same_as'] = 'Saisie';
+		} else {
+			$labels = array();
+			foreach ( $layers as $layer ) {
+				if ( ! isset( $layer['same_as'] ) ) {
+					continue;
+				}
+				$before            = count( $values['same_as'] );
+				$values['same_as'] = self::merge_urls( $values['same_as'], self::sanitize( 'same_as', $layer['same_as'][0] ) );
+				if ( count( $values['same_as'] ) > $before ) {
+					$labels[] = $layer['same_as'][1];
+				}
 			}
-			$urls = self::sanitize( 'same_as', $layer['same_as'][0] );
-			if ( ! $urls ) {
-				continue;
-			}
-			if ( $with_manual && 0 === $i ) {
-				$values['same_as'] = $urls;
-				$labels            = array( 'Saisie' );
-				break;
-			}
-			$before            = count( $values['same_as'] );
-			$values['same_as'] = self::merge_urls( $values['same_as'], $urls );
-			if ( count( $values['same_as'] ) > $before ) {
-				$labels[] = $layer['same_as'][1];
-			}
+			$sources['same_as'] = implode( ' + ', array_unique( $labels ) );
 		}
-		$sources['same_as'] = implode( ' + ', array_unique( $labels ) );
 
 		/* Valeurs déduites. */
 		if ( '' === $values['org_name'] && '' !== $values['name'] ) {
@@ -509,7 +490,17 @@ class Graphin_Identity {
 		return array( $values, $sources );
 	}
 
-	private static function merge_urls( array $a, array $b ) {
+	/** champ => valeur devient champ => array( valeur, étiquette ). */
+	private static function tag( array $values, $label ) {
+		$out = array();
+		foreach ( $values as $k => $v ) {
+			$out[ $k ] = array( $v, $label );
+		}
+		return $out;
+	}
+
+	/** Ajoute à $a les URL de $b qui n'y sont pas déjà (au protocole et au www. près). */
+	public static function merge_urls( array $a, array $b ) {
 		$seen = array();
 		foreach ( $a as $u ) {
 			$seen[ self::url_key( $u ) ] = true;
@@ -524,17 +515,28 @@ class Graphin_Identity {
 		return $a;
 	}
 
-	private static function url_key( $u ) {
-		$u = strtolower( preg_replace( '#^https?://(www\.)?#i', '', (string) $u ) );
+	/** Clé de comparaison d'une URL : sans protocole, www. ni m., ni barre finale. */
+	public static function url_key( $u ) {
+		$u = strtolower( preg_replace( '#^(https?:)?//(www\.|m\.)?#i', '', trim( (string) $u ) ) );
 		return rtrim( $u, '/' );
 	}
 
 	/** Fiche complète, filtrable par le filtre graphin_identity. */
+	/**
+	 * Fiche complète, filtrable par le filtre graphin_identity. Le calcul est
+	 * gardé en base (une lecture par visite) jusqu'à ce qu'une source change,
+	 * et refait au plus tard chaque jour.
+	 */
 	public static function all() {
 		if ( null === self::$resolved ) {
-			list( $values, $sources ) = self::resolve( true );
-			self::$sources            = $sources;
-			self::$resolved           = (array) apply_filters( 'graphin_identity', $values, $sources );
+			$cache = get_option( self::CACHE );
+			if ( ! is_array( $cache ) || ! isset( $cache['at'], $cache['values'], $cache['sources'] ) || $cache['at'] < time() - DAY_IN_SECONDS ) {
+				list( $values, $sources ) = self::resolve( true );
+				$cache                    = array( 'at' => time(), 'values' => $values, 'sources' => $sources );
+				update_option( self::CACHE, $cache, true );
+			}
+			self::$sources  = $cache['sources'];
+			self::$resolved = (array) apply_filters( 'graphin_identity', $cache['values'], $cache['sources'] );
 		}
 		return self::$resolved;
 	}
@@ -601,15 +603,9 @@ class Graphin_Identity {
 
 	/** Téléphone au format international (+33 2 40 12 34 56) pour les données structurées. */
 	public static function phone_international() {
-		$p      = (string) self::get( 'phone' );
-		$digits = preg_replace( '/\D/', '', $p );
-		if ( preg_match( '/^0([1-9])(\d{8})$/', $digits, $m ) ) {
-			return '+33 ' . $m[1] . ' ' . trim( chunk_split( $m[2], 2, ' ' ) );
-		}
-		if ( preg_match( '/^(?:0033|33)([1-9])(\d{8})$/', $digits, $m ) && 0 !== strpos( ltrim( $p ), '0' ) ) {
-			return '+33 ' . $m[1] . ' ' . trim( chunk_split( $m[2], 2, ' ' ) );
-		}
-		return $p;
+		$p        = (string) self::get( 'phone' );
+		$national = Graphin_Identity_Scan::format_phone( $p );
+		return preg_match( '/^0[1-9] /', $national ) ? '+33 ' . substr( $national, 1 ) : $p;
 	}
 
 	/**

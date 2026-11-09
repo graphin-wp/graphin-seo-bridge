@@ -24,6 +24,7 @@ define('GSB_REST_NS', 'graphin-seo/v1');
 
 require_once GSB_PATH . 'includes/graphin-identity/load.php';
 graphin_identity_use('seo-bridge');
+add_filter('graphin_identity_legacy_seo-bridge', ['GSB_Standalone', 'legacy_identity']);
 require_once GSB_PATH . 'includes/class-gsb-helpers.php';
 require_once GSB_PATH . 'includes/class-gsb-rest.php';
 require_once GSB_PATH . 'modules/class-gsb-noindex.php';

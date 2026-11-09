@@ -386,20 +386,17 @@ final class GSB_Rest
 
     public static function standalone_settings_get(WP_REST_Request $request)
     {
-        return rest_ensure_response(array_merge(GSB_Standalone::settings(), GSB_Standalone::identity_settings()) + ['other_seo_plugin' => GSB_Standalone::other_seo_plugin()]);
+        return rest_ensure_response(GSB_Standalone::public_settings() + ['other_seo_plugin' => GSB_Standalone::other_seo_plugin()]);
     }
 
     /** POST /meta/settings : champs du mode autonome (enabled, separator, org_name, same_as…). */
     public static function standalone_settings_set(WP_REST_Request $request)
     {
         $values = [];
-        foreach (array_keys(GSB_Standalone::defaults()) as $key) {
+        foreach (array_merge(array_keys(GSB_Standalone::defaults()), array_keys(GSB_Standalone::IDENTITY_KEYS)) as $key) {
             if (null !== $request->get_param($key)) {
                 $values[$key] = $request->get_param($key);
             }
-        }
-        if (isset($values['same_as']) && is_string($values['same_as'])) {
-            $values['same_as'] = preg_split('/\s+/', trim($values['same_as']));
         }
         return rest_ensure_response(GSB_Standalone::save_settings($values));
     }
