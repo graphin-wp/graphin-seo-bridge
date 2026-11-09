@@ -107,6 +107,12 @@ final class GSB_Admin
                 $redirect = add_query_arg('gsb_msg', $action, $redirect);
                 break;
 
+            case 'cache_enable':
+            case 'cache_disable':
+                $ok = GSB_Cache::set_enabled('cache_enable' === $action);
+                $redirect = add_query_arg('gsb_msg', $action . ($ok ? '' : '_manual'), $redirect);
+                break;
+
             case 'revoke':
                 GSB_Helpers::delete_key();
                 delete_transient('gsb_new_key_' . get_current_user_id());
@@ -160,6 +166,12 @@ final class GSB_Admin
                 <div class="notice notice-success is-dismissible"><p>Mode autonome activé : SEO Bridge gère aussi canonical, robots, graphe Schema et sitemaps. Yoast ou Rank Math peut être désactivé puis supprimé.</p></div>
             <?php elseif ('standalone_disable' === $msg) : ?>
                 <div class="notice notice-warning is-dismissible"><p>Mode autonome désactivé.</p></div>
+            <?php elseif ('cache_enable' === $msg) : ?>
+                <div class="notice notice-success is-dismissible"><p>Cache navigateur activé : bloc ajouté au .htaccess et en-tête sur les pages publiques.</p></div>
+            <?php elseif ('cache_enable_manual' === $msg) : ?>
+                <div class="notice notice-warning is-dismissible"><p>En-tête des pages activé, mais le .htaccess n'a pas pu être modifié (serveur non Apache ou fichier protégé en écriture). Les images, polices, CSS et JS n'ont pas de durée de cache.</p></div>
+            <?php elseif ('cache_disable' === $msg || 'cache_disable_manual' === $msg) : ?>
+                <div class="notice notice-warning is-dismissible"><p>Cache navigateur désactivé.<?php echo 'cache_disable_manual' === $msg ? ' Le bloc du .htaccess n\'a pas pu être retiré : supprimez-le à la main entre les lignes BEGIN et END Graph\'in SEO Bridge cache.' : ''; ?></p></div>
             <?php elseif ('standalone_imported' === $msg || 'standalone_import_failed' === $msg) : ?>
                 <?php $rep = get_transient('gsb_import_' . get_current_user_id()); delete_transient('gsb_import_' . get_current_user_id()); ?>
                 <?php if (is_array($rep) && !empty($rep['ok'])) : ?>
@@ -324,6 +336,16 @@ final class GSB_Admin
                     </td></tr>
                 </table>
                 <?php submit_button('Enregistrer les réglages du mode autonome', 'secondary'); ?>
+            </form>
+
+            <h2 class="title" id="gsb-cache">Cache navigateur</h2>
+            <p>Donne une durée de cache aux images (6 mois), polices (1 an), CSS et JS (30 jours) via le <code>.htaccess</code>, et ajoute un en-tête <code>Cache-Control</code> aux pages publiques des visiteurs anonymes (revalidation à chaque visite, aucune page périmée). Ce n'est pas un cache de pages : WordPress génère toujours la page.</p>
+            <p>État : <strong><?php echo GSB_Cache::enabled() ? 'activé' : 'désactivé'; ?></strong>
+                — bloc .htaccess : <strong><?php echo 'present' === GSB_Cache::htaccess_status() ? 'présent' : 'absent'; ?></strong></p>
+            <form method="post" style="margin:0 0 10px;">
+                <?php wp_nonce_field(self::NONCE_ACTION); ?>
+                <input type="hidden" name="gsb_action" value="<?php echo GSB_Cache::enabled() ? 'cache_disable' : 'cache_enable'; ?>">
+                <?php submit_button(GSB_Cache::enabled() ? 'Désactiver le cache navigateur' : 'Activer le cache navigateur', GSB_Cache::enabled() ? 'delete' : 'primary', 'submit', false); ?>
             </form>
 
             <h2 class="title">Endpoints REST</h2>

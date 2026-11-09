@@ -4,6 +4,13 @@ Chaque nouvelle version s'ajoute en haut de ce fichier. Pour publier :
 changer le numéro dans l'en-tête du fichier principal (Version: et la constante),
 ajouter une entrée ici, puis Commit et Push dans GitHub Desktop.
 
+## 0.7.0 (2026-11-09)
+
+Nouveau module Cache navigateur (éteint par défaut, bouton dans Réglages → SEO Bridge).
+- Bloc .htaccess (Apache) : Cache-Control sur les images (6 mois), polices (1 an), CSS et JS (30 jours). Retiré à la désactivation de l'option ou de l'extension.
+- En-tête Cache-Control « max-age=0, must-revalidate » sur les pages publiques des visiteurs anonymes (jamais connecté, recherche, 404, flux, aperçu, page protégée, cookies WooCommerce ou commentaire). Fait passer le test « en-tête de cache client » de Santé du site.
+- Ce n'est pas un cache de pages : le test « extension de cache de pages » reste signalé.
+
 ## 0.6.1 (2026-10-26)
 
 - Mode autonome : article:modified_time aussi sur la page d'accueil, comme Yoast.
