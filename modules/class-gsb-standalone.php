@@ -450,16 +450,23 @@ final class GSB_Standalone
 
     public static function silence_others()
     {
+        $silenced = false;
+
         if (defined('WPSEO_VERSION')) {
             remove_all_actions('wpseo_head');
+            $silenced = true;
         }
         if (has_action('rank_math/head')) {
             remove_all_actions('rank_math/head');
+            $silenced = true;
         }
-        /* Yoast et Rank Math retirent la balise title du core pour l'imprimer eux-mêmes : on la remet. */
-        if (current_theme_supports('title-tag') && !has_action('wp_head', '_wp_render_title_tag')) {
-            add_action('wp_head', '_wp_render_title_tag', 1);
+
+        if (!$silenced) {
+            return;
         }
+
+        /* Plus personne n'imprimerait le titre : on reprend celle du cœur. */
+        GSB_Helpers::ensure_core_title_tag();
     }
 
     /** Le sitemap des auteurs du core exposerait les identifiants : on le retire. */

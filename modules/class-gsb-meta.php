@@ -113,19 +113,11 @@ final class GSB_Meta
 
     public static function pages_with_meta_count(): int
     {
-        return count(get_posts([
-            'post_type'      => 'any',
-            'post_status'    => 'any',
-            'posts_per_page' => -1,
-            'fields'         => 'ids',
-            'no_found_rows'  => true,
-            'meta_query'     => [
-                'relation' => 'OR',
-                ['key' => self::META_TITLE, 'compare' => 'EXISTS'],
-                ['key' => self::META_DESC, 'compare' => 'EXISTS'],
-                ['key' => self::META_IMAGE, 'compare' => 'EXISTS'],
-            ],
-        ]));
+        return GSB_Helpers::count_posts_with_any_meta([
+            self::META_TITLE,
+            self::META_DESC,
+            self::META_IMAGE,
+        ]);
     }
 
     public static function get_default_image_id(): int
@@ -420,9 +412,13 @@ final class GSB_Meta
                     return !preg_match('/(Title_Presenter|Meta_Description_Presenter|Open_Graph|Twitter)/', (string) $class);
                 }));
             }, 99);
+            /* print_head() n'imprime pas de <title> : sans ça, plus aucune balise. */
+            GSB_Helpers::ensure_core_title_tag();
         }
 
         /* Rank Math : notre titre et notre description, plus d'Open Graph ni de Twitter. */
+        /* Rank Math garde sa propre balise title, filtrée plus bas : pas de
+           garde-fou ici, il ferait doublon. */
         if (defined('RANK_MATH_VERSION') || class_exists('RankMath')) {
             add_filter('rank_math/frontend/title', [__CLASS__, 'rank_math_title'], 99);
             add_filter('rank_math/frontend/description', '__return_false', 99);

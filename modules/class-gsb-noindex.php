@@ -82,14 +82,6 @@ final class GSB_Noindex
 
     public static function noindexed_ids(): array
     {
-        return get_posts([
-            'post_type'      => 'any',
-            'post_status'    => 'any',
-            'posts_per_page' => -1,
-            'fields'         => 'ids',
-            'meta_key'       => self::META,
-            'meta_value'     => '1',
-            'no_found_rows'  => true,
-        ]);
+        return GSB_Helpers::post_ids_with_meta(self::META, '1');
     }
 }

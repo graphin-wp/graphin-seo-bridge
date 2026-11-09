@@ -11,6 +11,43 @@ Nouveau module Cache navigateur (éteint par défaut, bouton dans Réglages → 
 - Pages publiques des visiteurs anonymes (jamais connecté, recherche, 404, flux, aperçu, page protégée, cookies WooCommerce ou commentaire) : Cache-Control « max-age=0, must-revalidate » et ETag (empreinte du HTML). Si la page n'a pas changé, réponse 304 sans corps. Aucune page périmée. L'ETag fait passer le test « en-tête de cache client » de Santé du site (le cœur exige max-age supérieur à 0, un ETag suffit).
 - Ce n'est pas un cache de pages : le test « extension de cache de pages » reste signalé.
 
+## 0.6.4 (2026-10-28)
+
+- Correctif majeur, mode normal : avec Yoast actif, les pages partaient
+  **sans aucune balise `<title>`**. `GSB_Meta::silence_competitors()` retire
+  le `Title_Presenter` de Yoast, mais `print_head()` n'imprime pas de titre ;
+  le thème, lui, avait déjà renoncé au sien en détectant Yoast. Le garde-fou
+  ajouté en 0.6.3 ne couvrait que le mode autonome, or c'est le mode normal
+  qui est en service sur les sites. Les deux chemins passent désormais par
+  `GSB_Helpers::ensure_core_title_tag()`.
+- Rank Math est volontairement laissé de côté : il continue d'imprimer sa
+  propre balise, filtrée par `rank_math_title()`, un garde-fou y ferait
+  doublon.
+
+## 0.6.3 (2026-10-28)
+
+- Correctif majeur : en mode autonome avec Yoast ou Rank Math encore actif,
+  les pages partaient **sans aucune balise `<title>`**. `silence_others()`
+  coupe la sortie de l'extension concurrente, qui imprimait le titre, et le
+  thème avait déjà renoncé à imprimer le sien en détectant cette extension.
+  La reprise de la balise du core était conditionnée à
+  `current_theme_supports('title-tag')`, qu'Enfold ne déclare pas. Le support
+  est désormais ajouté au besoin, et uniquement quand une extension
+  concurrente vient d'être réduite au silence, pour ne pas créer de doublon
+  sur un thème qui imprime encore la sienne.
+
+## 0.6.2 (2026-10-28)
+
+- Correctif : la page Réglages → SEO Bridge ne répondait plus sur les sites
+  chargés en métadonnées (Enfold, Yoast, 10Web). Le compteur « Contenus avec
+  meta saisies » lançait un `meta_query` en `relation => OR` sur trois clés,
+  soit trois LEFT JOIN sur `wp_postmeta` et un `DISTINCT` : le produit croisé
+  rendait la requête interminable et le serveur coupait la page avant le
+  moindre octet. Les quatre compteurs passent par une requête `$wpdb` indexée
+  sur `meta_key`.
+- Même correctif pour `GSB_Noindex::noindexed_ids()`, appelée à chaque
+  génération du sitemap Yoast.
+
 ## 0.6.1 (2026-10-26)
 
 - Mode autonome : article:modified_time aussi sur la page d'accueil, comme Yoast.

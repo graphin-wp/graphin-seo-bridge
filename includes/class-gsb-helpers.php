@@ -14,6 +14,96 @@ final class GSB_Helpers
     const JSONLD_MAX = 10;
     const OPT_KEY    = 'graphin_seo_bridge_key';
 
+    /* ═══════════════════ Balise title ═══════════════════ */
+
+    /**
+     * Garantit qu'une balise <title> sera bien imprimée.
+     *
+     * Yoast et Rank Math retirent la balise du cœur de WordPress pour
+     * imprimer la leur, et des thèmes comme Enfold cessent d'imprimer la leur
+     * dès qu'ils détectent une extension SEO active. Quand SEO Bridge met ces
+     * extensions en retrait, plus personne n'imprime le titre et les pages
+     * partent sans <title>.
+     *
+     * On remet donc la balise du cœur, en déclarant au besoin le support
+     * title-tag qu'Enfold n'annonce pas. À n'appeler qu'après avoir
+     * effectivement mis une extension concurrente en retrait, sinon on crée un
+     * doublon sur un thème qui imprime encore la sienne.
+     *
+     * Le titre affiché reste celui de GSB_Meta::filter_document_title(),
+     * accroché à pre_get_document_title.
+     */
+    public static function ensure_core_title_tag()
+    {
+        if (!current_theme_supports('title-tag')) {
+            add_theme_support('title-tag');
+        }
+        if (!has_action('wp_head', '_wp_render_title_tag')) {
+            add_action('wp_head', '_wp_render_title_tag', 1);
+        }
+    }
+
+    /* ═══════════════════ Comptage par méta ═══════════════════ */
+
+    /**
+     * Identifiants des contenus portant une méta donnée.
+     *
+     * Requête directe sur wp_postmeta : l'index meta_key suffit, là où un
+     * WP_Query en post_type/post_status 'any' avec posts_per_page -1 oblige
+     * MySQL à parcourir wp_posts en entier. Les révisions et les brouillons
+     * automatiques sont écartés côté SQL.
+     *
+     * @param string      $key   Clé de méta.
+     * @param string|null $value Valeur attendue, ou null pour « la clé existe ».
+     * @return int[]
+     */
+    public static function post_ids_with_meta(string $key, ?string $value = null): array
+    {
+        global $wpdb;
+
+        $sql    = "SELECT DISTINCT pm.post_id
+                   FROM {$wpdb->postmeta} pm
+                   INNER JOIN {$wpdb->posts} p ON p.ID = pm.post_id
+                   WHERE pm.meta_key = %s
+                     AND p.post_type <> 'revision'
+                     AND p.post_status <> 'auto-draft'";
+        $params = [$key];
+
+        if (null !== $value) {
+            $sql     .= ' AND pm.meta_value = %s';
+            $params[] = $value;
+        }
+
+        return array_map('intval', $wpdb->get_col($wpdb->prepare($sql, $params)));
+    }
+
+    /**
+     * Nombre de contenus portant au moins une des métas listées.
+     *
+     * Un seul parcours d'index via IN (...), au lieu d'une jointure par clé.
+     *
+     * @param string[] $keys
+     */
+    public static function count_posts_with_any_meta(array $keys): int
+    {
+        global $wpdb;
+
+        $keys = array_values(array_filter(array_map('strval', $keys), 'strlen'));
+        if (empty($keys)) {
+            return 0;
+        }
+
+        $placeholders = implode(', ', array_fill(0, count($keys), '%s'));
+        $sql          = "SELECT COUNT(DISTINCT pm.post_id)
+                         FROM {$wpdb->postmeta} pm
+                         INNER JOIN {$wpdb->posts} p ON p.ID = pm.post_id
+                         WHERE pm.meta_key IN ($placeholders)
+                           AND p.post_type <> 'revision'
+                           AND p.post_status <> 'auto-draft'";
+
+        return (int) $wpdb->get_var($wpdb->prepare($sql, $keys));
+    }
+
     /* ═══════════════════════════ Auth ═══════════════════════════ */
 
     /**
