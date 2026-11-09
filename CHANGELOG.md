@@ -4,6 +4,16 @@ Chaque nouvelle version s'ajoute en haut de ce fichier. Pour publier :
 changer le numéro dans l'en-tête du fichier principal (Version: et la constante),
 ajouter une entrée ici, puis Commit et Push dans GitHub Desktop.
 
+## 0.8.0 (2026-11-10)
+
+Fiche d'identité du site commune aux extensions Graph'in (Réglages → Identité du site).
+- Nom du site, description, organisation, logo, profils sameAs et page Facebook viennent de la fiche, qui se remplit seule : saisie manuelle, puis Yoast ou Rank Math (lus même désactivés), puis WordPress et le thème (logo, icônes sociales d'Enfold), puis fouille du site (mentions légales, page contact, pied de page de l'accueil).
+- Les valeurs déjà saisies dans SEO Bridge deviennent des saisies de la fiche à la mise à jour : rien ne change dans les balises publiées.
+- Graphe Schema, nœud Organization : raison sociale (legalName), SIRET (identifier), TVA (vatID), adresse, téléphone et e-mail quand ils sont connus.
+- L'API REST `/meta/settings` garde ses clés (`site_name`, `org_name`, `same_as`…) : elles lisent et écrivent dans la fiche.
+- Le slogan posé par défaut par WordPress (« Un site utilisant WordPress ») n'est plus pris pour une description.
+- Import Yoast : nom, organisation, logo et profils ne remplissent que les champs de la fiche encore vides.
+
 ## 0.7.0 (2026-11-09)
 
 Nouveau module Cache navigateur (éteint par défaut, bouton dans Réglages → SEO Bridge).
