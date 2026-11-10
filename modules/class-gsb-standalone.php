@@ -46,6 +46,8 @@ final class GSB_Standalone
     public static function init()
     {
         add_action('init', [__CLASS__, 'migrate_legacy_keys'], 20);
+        /* Enfold imprime sa propre balise robots en plus de celle de WordPress : coupée dans tous les modes. */
+        add_filter('avf_set_follow', '__return_empty_string', 999);
 
         if (!self::active()) {
             return;
@@ -59,8 +61,6 @@ final class GSB_Standalone
         add_action('wp', [__CLASS__, 'silence_others'], 99);
         add_filter('wpseo_frontend_presenters', '__return_empty_array', 999);
         add_filter('wpseo_json_ld_output', '__return_false', 999);
-        /* Enfold imprime sa propre balise robots quand il ne voit pas d'extension SEO. */
-        add_filter('avf_set_follow', '__return_empty_string', 999);
 
         add_filter('wp_sitemaps_add_provider', [__CLASS__, 'sitemap_providers'], 10, 2);
         add_action('template_redirect', [__CLASS__, 'redirects'], 0);
