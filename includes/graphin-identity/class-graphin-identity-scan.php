@@ -448,6 +448,10 @@ class Graphin_Identity_Scan {
 		$parts = preg_split( '/\s*(?:,|\s[-–—|]\s)\s*/u', $s );
 		foreach ( $parts as $j => $p ) {
 			if ( preg_match( '/^\d/u', $p ) || preg_match( $street_re, $p ) ) {
+				/* « Passez nous voir au 12 quai X » → « 12 quai X » */
+				if ( preg_match( '/(?<![\d\w])\d{1,4}(?:\s?(?:bis|ter))?,?\s+\p{L}.*$/u', $p, $num ) ) {
+					$parts[ $j ] = $num[0];
+				}
 				$street = trim( implode( ', ', array_slice( $parts, $j ) ), " ,-–:" );
 				return mb_strlen( $street ) <= 90 && ! preg_match( '/@|\d{6,}/', $street ) ? $street : '';
 			}

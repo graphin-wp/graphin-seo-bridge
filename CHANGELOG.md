@@ -13,6 +13,7 @@ Fiche d'identité du site commune aux extensions Graph'in (Réglages → Identit
 - L'API REST `/meta/settings` garde ses clés (`site_name`, `org_name`, `same_as`…) : elles lisent et écrivent les saisies de la fiche (vide = automatique, comme avant). La fiche complète, valeurs automatiques comprises, est ajoutée en lecture sous `identity`.
 - Le slogan posé par défaut par WordPress (« Un site utilisant WordPress ») n'est plus pris pour une description.
 - Import Yoast : nom, organisation, logo et profils sont figés en saisie dans les champs encore vides, pour survivre à une suppression de Yoast avec effacement de ses données.
+- Enfold : sa balise `<meta name="robots">` est coupée dans tous les modes, plus seulement en mode autonome. Elle s'ajoutait à celle de WordPress sur les sites où SEO Bridge relaie Yoast ou Rank Math.
 
 ## 0.7.0 (2026-11-09)
 
