@@ -4,6 +4,12 @@ Chaque nouvelle version s'ajoute en haut de ce fichier. Pour publier :
 changer le numéro dans l'en-tête du fichier principal (Version: et la constante),
 ajouter une entrée ici, puis Commit et Push dans GitHub Desktop.
 
+## 0.8.1 (2026-11-17)
+
+Page Boutique de WooCommerce prise en compte.
+- WooCommerce sert la page Boutique comme une archive de produits : SEO Bridge ne la voyait pas comme un contenu et ignorait ses réglages. Titre SEO, description, noindex, blocs JSON-LD et canonique saisis sur la page Boutique sont maintenant appliqués sur `/boutique/` (et sur ses pages numérotées pour le canonique).
+- Rien ne change sur les autres pages ni sur les sites sans WooCommerce.
+
 ## 0.8.0 (2026-11-10)
 
 Fiche d'identité du site commune aux extensions Graph'in (Réglages → Identité du site).

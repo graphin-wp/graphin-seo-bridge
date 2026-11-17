@@ -234,8 +234,8 @@ final class GSB_Meta
      */
     private static function resolve_current()
     {
-        if (is_singular()) {
-            $id = get_queried_object_id();
+        if (is_singular() || GSB_Helpers::shop_page_id()) {
+            $id = GSB_Helpers::context_post_id();
             return $id ? self::resolve_for_post($id) : null;
         }
 
@@ -284,10 +284,7 @@ final class GSB_Meta
     /** Titre SEO saisi pour la page affichée, en texte brut ('' si aucun). */
     private static function current_custom_title(): string
     {
-        if (!is_singular()) {
-            return '';
-        }
-        $id = get_queried_object_id();
+        $id = GSB_Helpers::context_post_id();
         return $id ? (string) get_post_meta($id, self::META_TITLE, true) : '';
     }
 

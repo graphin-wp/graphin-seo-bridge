@@ -229,7 +229,7 @@ final class GSB_Standalone
         if (is_home() && !is_front_page()) {
             return (int) get_option('page_for_posts');
         }
-        return 0;
+        return GSB_Helpers::shop_page_id();
     }
 
     /* ═══════════════════════════ Images ═══════════════════════════ */
@@ -298,7 +298,13 @@ final class GSB_Standalone
         $id = self::singular_id();
         if ($id) {
             $url = wp_get_canonical_url($id);
-            return $url ? (string) $url : (string) get_permalink($id);
+            $url = $url ? (string) $url : (string) get_permalink($id);
+            /* Page Boutique : l'archive est paginée par « paged », pas par « page ». */
+            $shop_paged = GSB_Helpers::shop_page_id() ? max(1, (int) get_query_var('paged')) : 1;
+            if ('' !== $url && $shop_paged > 1) {
+                $url = trailingslashit($url) . user_trailingslashit('page/' . $shop_paged, 'paged');
+            }
+            return $url;
         }
         $paged = max(1, (int) get_query_var('paged'));
         $url   = '';
