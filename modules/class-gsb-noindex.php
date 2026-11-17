@@ -26,10 +26,7 @@ final class GSB_Noindex
 
     public static function filter_robots(array $robots): array
     {
-        if (!is_singular()) {
-            return $robots;
-        }
-        $id = get_queried_object_id();
+        $id = GSB_Helpers::context_post_id();
         if ($id && self::is_noindexed($id)) {
             unset($robots['index'], $robots['max-image-preview'], $robots['max-snippet'], $robots['max-video-preview']);
             $robots['noindex'] = true;
@@ -40,7 +37,8 @@ final class GSB_Noindex
 
     public static function send_header()
     {
-        if (is_singular() && self::is_noindexed(get_queried_object_id()) && !headers_sent()) {
+        $id = GSB_Helpers::context_post_id();
+        if ($id && self::is_noindexed($id) && !headers_sent()) {
             header('X-Robots-Tag: noindex, follow', true);
         }
     }

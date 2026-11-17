@@ -14,6 +14,32 @@ final class GSB_Helpers
     const JSONLD_MAX = 10;
     const OPT_KEY    = 'graphin_seo_bridge_key';
 
+    /* ═══════════════════ Contenu affiché ═══════════════════ */
+
+    /**
+     * Identifiant de la page Boutique WooCommerce quand l'archive des produits
+     * est affichée, sinon 0. WooCommerce sert cette page comme une archive
+     * (is_singular() est faux, l'objet interrogé est le type de contenu) : sans
+     * ce relais, ses réglages SEO saisis dans l'éditeur seraient ignorés.
+     */
+    public static function shop_page_id(): int
+    {
+        if (!function_exists('is_shop') || !function_exists('wc_get_page_id') || !is_shop()) {
+            return 0;
+        }
+        $id = (int) wc_get_page_id('shop');
+        return $id > 0 ? $id : 0;
+    }
+
+    /** Contenu dont les réglages SEO s'appliquent à la page affichée : le contenu lui-même, ou la page Boutique. 0 sinon. */
+    public static function context_post_id(): int
+    {
+        if (is_singular()) {
+            return (int) get_queried_object_id();
+        }
+        return self::shop_page_id();
+    }
+
     /* ═══════════════════ Balise title ═══════════════════ */
 
     /**

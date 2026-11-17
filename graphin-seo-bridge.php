@@ -2,7 +2,7 @@
 /**
  * Plugin Name:       Graph'in SEO Bridge
  * Description:       Pont REST entre la plateforme SEO/GEO Graph'in et WordPress. Titre et meta SEO, Open Graph, mode autonome qui remplace Yoast / Rank Math (canonical, robots, graphe Schema, sitemaps), noindex, injection JSON-LD (par page et site-wide) et FAQ multi-builder (bloc Gutenberg natif, widget Elementor natif, module Divi, shortcode accordéon universel + FAQPage JSON-LD synchrone, insertion automatique en fin de contenu) — sans dépendance à Yoast, Rank Math ou WPCode.
- * Version:           0.8.0
+ * Version:           0.8.1
  * Author:            Graph'in
  * Author URI:        https://www.graph-in.fr
  * Requires at least: 5.7
@@ -15,7 +15,7 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
-define('GSB_VERSION', '0.8.0');
+define('GSB_VERSION', '0.8.1');
 define('GSB_PATH', plugin_dir_path(__FILE__));
 define('GSB_URL', plugin_dir_url(__FILE__));
 define('GSB_REST_NS', 'graphin-seo/v1');

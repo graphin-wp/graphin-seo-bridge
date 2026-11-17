@@ -30,10 +30,7 @@ final class GSB_Jsonld
             self::print_block($block);
         }
 
-        if (!is_singular()) {
-            return;
-        }
-        $post_id = get_queried_object_id();
+        $post_id = GSB_Helpers::context_post_id();
         if (!$post_id) {
             return;
         }
