@@ -4,7 +4,8 @@
  *
  * Complète le module Meta pour remplacer entièrement Yoast SEO ou Rank Math :
  * canonical, balises robots, graphe Schema (WebSite, Organization, WebPage,
- * ImageObject, BreadcrumbList), sitemaps du core (anciennes adresses
+ * ImageObject, BreadcrumbList, Article et Person sur les articles,
+ * CollectionPage sur les archives), sitemaps du core (anciennes adresses
  * redirigées, sitemap des auteurs retiré), pages de fichiers joints redirigées
  * vers le fichier, pages auteurs en noindex, import des valeurs de Yoast.
  *
@@ -195,17 +196,26 @@ final class GSB_Standalone
     /** Titre brut du contenu (sans typographie automatique de WordPress), comme le fait Yoast. */
     public static function raw_title(int $post_id): string
     {
-        $title = wp_strip_all_tags((string) get_post_field('post_title', $post_id, 'raw'));
-        $title = html_entity_decode($title, ENT_QUOTES | ENT_HTML5, 'UTF-8');
-        return trim(preg_replace('/\s+/u', ' ', $title));
+        return self::plain(get_post_field('post_title', $post_id, 'raw'));
+    }
+
+    /** Texte brut : balises retirées, entités décodées, espaces resserrés. */
+    private static function plain($text): string
+    {
+        return GSB_Meta::clean_text((string) $text, 1000);
     }
 
     /** Titre automatique en mode autonome : « Titre - Nom du site ». */
     public static function auto_title(int $post_id): string
     {
-        $title = self::raw_title($post_id);
-        $site  = self::site_name();
-        return '' === $title ? $site : $title . ' ' . self::settings()['separator'] . ' ' . $site;
+        return self::with_site(self::raw_title($post_id));
+    }
+
+    /** « Nom - Nom du site », ou le nom du site seul si le nom est vide. */
+    private static function with_site(string $name): string
+    {
+        $site = self::site_name();
+        return '' === $name ? $site : $name . ' ' . self::settings()['separator'] . ' ' . $site;
     }
 
     /** Titre effectif d'un contenu : saisi, sinon automatique. */
@@ -375,7 +385,8 @@ final class GSB_Standalone
             $post     = get_post($id);
             $resolved = GSB_Meta::resolve_for_post($id);
             $webpage  = [
-                '@type'    => 'WebPage',
+                /* Page des articles, page Boutique : listes de contenus, comme Yoast. */
+                '@type'    => is_singular() ? 'WebPage' : 'CollectionPage',
                 '@id'      => $canonical,
                 'url'      => $canonical,
                 'name'     => self::title($id),
@@ -412,11 +423,28 @@ final class GSB_Standalone
                 ];
             }
 
-            $graph[] = [
-                '@type'           => 'BreadcrumbList',
-                '@id'             => $canonical . '#breadcrumb',
-                'itemListElement' => self::breadcrumb($id),
+            $graph[] = self::breadcrumb_list($canonical, self::trail($id));
+
+            if ($post && 'post' === $post->post_type) {
+                array_push($graph, ...self::article($post, $canonical, $primary, $org_id, $lang));
+            }
+        } elseif ('' !== $canonical && self::is_collection()) {
+            $term       = get_queried_object();
+            $collection = [
+                '@type'    => 'CollectionPage',
+                '@id'      => $canonical,
+                'url'      => $canonical,
+                'name'     => self::with_site(self::archive_name($term)),
+                'isPartOf' => ['@id' => $site_id],
             ];
+            $desc = $term instanceof WP_Term ? GSB_Meta::term_auto_description($term) : '';
+            if ('' !== $desc) {
+                $collection['description'] = $desc;
+            }
+            $collection['breadcrumb'] = ['@id' => $canonical . '#breadcrumb'];
+            $collection['inLanguage'] = $lang;
+            $graph[] = $collection;
+            $graph[] = self::breadcrumb_list($canonical, self::archive_trail($term));
         }
 
         $website = [
@@ -468,23 +496,179 @@ final class GSB_Standalone
         return $graph;
     }
 
-    public static function breadcrumb(int $id): array
+    /* ═══════════════════════════ Fil d'Ariane ═══════════════════════════ */
+
+    /** Fil d'Ariane d'un contenu : Accueil, pages parentes, contenu. Étapes [nom, adresse]. */
+    private static function trail(int $id): array
     {
-        $home  = home_url('/');
         $front = (int) get_option('page_on_front');
-        $pos   = 1;
-        $items = [['@type' => 'ListItem', 'position' => $pos++, 'name' => 'Accueil', 'item' => $home]];
+        $trail = [['Accueil', home_url('/')]];
         if ($id === $front) {
-            return $items;
+            return $trail;
         }
         foreach (array_reverse(get_post_ancestors($id)) as $anc) {
-            if ((int) $anc === $front) {
-                continue;
+            if ((int) $anc !== $front) {
+                $trail[] = [self::raw_title((int) $anc), (string) get_permalink($anc)];
             }
-            $items[] = ['@type' => 'ListItem', 'position' => $pos++, 'name' => self::raw_title((int) $anc), 'item' => get_permalink($anc)];
         }
-        $items[] = ['@type' => 'ListItem', 'position' => $pos, 'name' => self::raw_title($id)];
-        return $items;
+        $trail[] = [self::raw_title($id), ''];
+        return $trail;
+    }
+
+    /** Fil d'Ariane d'une archive : Accueil, termes parents, archive. */
+    private static function archive_trail($term): array
+    {
+        $trail = [['Accueil', home_url('/')]];
+        if ($term instanceof WP_Term) {
+            foreach (array_reverse(get_ancestors($term->term_id, $term->taxonomy, 'taxonomy')) as $anc_id) {
+                $anc  = get_term((int) $anc_id, $term->taxonomy);
+                $link = $anc instanceof WP_Term ? get_term_link($anc) : '';
+                if ('' !== $link && !is_wp_error($link)) {
+                    $trail[] = [self::plain($anc->name), $link];
+                }
+            }
+        }
+        $name = self::archive_name($term);
+        if ('' !== $name) {
+            $trail[] = [$name, ''];
+        }
+        return $trail;
+    }
+
+    /** Nœud BreadcrumbList : une étape [nom, adresse] par ListItem, la dernière sans adresse. */
+    private static function breadcrumb_list(string $canonical, array $trail): array
+    {
+        $items = [];
+        foreach ($trail as $i => [$name, $url]) {
+            $item = ['@type' => 'ListItem', 'position' => $i + 1, 'name' => $name];
+            if ('' !== $url) {
+                $item['item'] = $url;
+            }
+            $items[] = $item;
+        }
+        return ['@type' => 'BreadcrumbList', '@id' => $canonical . '#breadcrumb', 'itemListElement' => $items];
+    }
+
+    /* ═══════════════════════════ Articles ═══════════════════════════ */
+
+    /**
+     * Nœuds Article et Person d'un article, comme Yoast : l'Article pointe vers
+     * la page (mainEntityOfPage), l'organisation (publisher), l'image principale
+     * et l'auteur.
+     */
+    private static function article(WP_Post $post, string $canonical, array $primary, string $org_id, string $lang): array
+    {
+        $person  = self::person($post);
+        $article = [
+            '@type'            => 'Article',
+            '@id'              => $canonical . '#article',
+            'isPartOf'         => ['@id' => $canonical],
+            'author'           => $person ? ['name' => $person['name'], '@id' => $person['@id']] : ['@id' => $org_id],
+            'headline'         => self::raw_title($post->ID),
+            'datePublished'    => self::iso($post->post_date_gmt),
+            'dateModified'     => self::iso($post->post_modified_gmt),
+            'mainEntityOfPage' => ['@id' => $canonical],
+            'publisher'        => ['@id' => $org_id],
+        ];
+        if ($primary) {
+            $article['image']        = ['@id' => $canonical . '#primaryimage'];
+            $article['thumbnailUrl'] = $primary[0];
+        }
+        $tags = self::term_names($post, 'post_tag');
+        if ($tags) {
+            $article['keywords'] = $tags;
+        }
+        $sections = self::term_names($post, 'category');
+        if ($sections) {
+            $article['articleSection'] = $sections;
+        }
+        $article['inLanguage'] = $lang;
+
+        return $person ? [$article, $person] : [$article];
+    }
+
+    /**
+     * Nœud Person de l'auteur d'un article, ou null sans nom publiable (voir
+     * person_name()) : l'article est alors signé par l'organisation. L'adresse
+     * de la page auteur n'est donnée que si cette page est indexable (réglage
+     * « pages auteurs en noindex » éteint).
+     */
+    private static function person(WP_Post $post): ?array
+    {
+        $user = get_userdata((int) $post->post_author);
+        $name = $user ? self::person_name($user) : '';
+        if ('' === $name) {
+            return null;
+        }
+        /* Même identifiant que Yoast : l'entité garde son @id après le changement d'extension. */
+        $person = ['@type' => 'Person', '@id' => home_url('/') . '#/schema/person/' . wp_hash($user->user_login . $user->ID), 'name' => $name];
+
+        $bio = self::plain($user->description);
+        if ('' !== $bio) {
+            $person['description'] = $bio;
+        }
+        $site = esc_url_raw((string) $user->user_url);
+        $host = static function (string $url): string {
+            return (string) preg_replace('/^www\./', '', Graphin_Identity_Scan::host($url));
+        };
+        if ('' !== $site && $host($site) !== $host(home_url('/'))) {
+            $person['sameAs'] = [$site];
+        }
+        if (!self::settings()['author_noindex']) {
+            $person['url'] = get_author_posts_url($user->ID);
+        }
+        return $person;
+    }
+
+    /**
+     * Nom publiable d'un auteur : nom affiché, sinon prénom et nom. Un nom qui
+     * reprend l'identifiant de connexion ou une adresse e-mail est écarté :
+     * comme le sitemap des auteurs, le graphe ne doit pas exposer les
+     * identifiants. Rend '' si aucun nom ne convient.
+     */
+    private static function person_name(WP_User $user): string
+    {
+        $hidden = [strtolower($user->user_login), strtolower($user->user_nicename)];
+        foreach ([$user->display_name, $user->first_name . ' ' . $user->last_name] as $name) {
+            $name = self::plain($name);
+            if ('' !== $name && !is_email($name) && !in_array(strtolower($name), $hidden, true)) {
+                return $name;
+            }
+        }
+        return '';
+    }
+
+    /** Noms des termes d'un article, catégorie par défaut « Non classé » écartée. */
+    private static function term_names(WP_Post $post, string $taxonomy): array
+    {
+        $terms = get_the_terms($post, $taxonomy);
+        if (!is_array($terms)) {
+            return [];
+        }
+        $names = [];
+        foreach ($terms as $term) {
+            if (!in_array($term->slug, ['uncategorized', 'non-classe'], true)) {
+                $names[] = self::plain($term->name);
+            }
+        }
+        return $names;
+    }
+
+    /* ═══════════════════════════ Archives ═══════════════════════════ */
+
+    /** Archive de contenus : catégorie, étiquette, taxonomie, type de contenu, accueil qui liste les articles. */
+    private static function is_collection(): bool
+    {
+        return is_category() || is_tag() || is_tax() || is_post_type_archive() || (is_front_page() && is_home());
+    }
+
+    /** Nom d'une archive : terme ou type de contenu ; '' pour l'accueil qui liste les articles. */
+    private static function archive_name($term): string
+    {
+        if (is_front_page()) {
+            return '';
+        }
+        return self::plain($term instanceof WP_Term ? $term->name : post_type_archive_title('', false));
     }
 
     /* ═══════════════════════════ Ménage ═══════════════════════════ */

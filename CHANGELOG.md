@@ -4,6 +4,16 @@ Chaque nouvelle version s'ajoute en haut de ce fichier. Pour publier :
 changer le numéro dans l'en-tête du fichier principal (Version: et la constante),
 ajouter une entrée ici, puis Commit et Push dans GitHub Desktop.
 
+## 0.9.0 (2026-11-23)
+
+Graphe Schema du mode autonome complété sur les articles et les archives, comme le faisait Yoast. Cas de départ : un site client, où le passage de Yoast à SEO Bridge avait fait perdre Article, Person, CollectionPage et le fil d'Ariane des catégories.
+- Articles : nouveau nœud `Article` (titre, dates de publication et de modification, image principale, étiquettes en `keywords`, catégories en `articleSection`, page en `mainEntityOfPage`, organisation en `publisher`) et nœud `Person` pour l'auteur. Son `@id` est calculé comme chez Yoast : l'auteur garde le même identifiant après le changement d'extension.
+- Nom de l'auteur : nom affiché, sinon prénom et nom du profil. Un nom affiché qui reprend l'identifiant de connexion ou une adresse e-mail n'est jamais publié ; sans autre nom, l'article est signé par l'organisation. La biographie et le site web du profil sont repris (`description`, `sameAs`). L'adresse de la page auteur n'est donnée que si les pages auteurs sont indexables.
+- Archives (catégories, étiquettes, autres taxonomies, archives de types de contenus) : nœuds `CollectionPage` et `BreadcrumbList`, avec la description du terme et les catégories parentes dans le fil d'Ariane. Avant, ces pages n'avaient que WebSite et Organization.
+- La page des articles, la page Boutique de WooCommerce et l'accueil qui liste les articles deviennent aussi des `CollectionPage`.
+- La description des archives vient de la même fonction pour la balise meta et pour le graphe (`GSB_Meta::term_auto_description()`).
+- Agent-Ready en mode complément voit l'`Article` de SEO Bridge et n'ajoute plus le sien : un seul article par page, relié à son auteur, à l'organisation et à la page.
+
 ## 0.8.1 (2026-11-17)
 
 Page Boutique de WooCommerce prise en compte.
