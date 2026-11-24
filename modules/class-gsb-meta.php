@@ -196,6 +196,12 @@ final class GSB_Meta
         return self::truncate(self::clean_text($text, 2000), self::AUTO_DESC);
     }
 
+    /** Description automatique d'une archive de terme : sa description, raccourcie (meta et graphe Schema). */
+    public static function term_auto_description($term): string
+    {
+        return self::truncate(self::clean_text(term_description($term), 1000), self::AUTO_DESC);
+    }
+
     public static function truncate(string $text, int $max): string
     {
         if (mb_strlen($text) <= $max) {
@@ -261,7 +267,7 @@ final class GSB_Meta
         } elseif (is_category() || is_tag() || is_tax()) {
             $term = get_queried_object();
             $data['title']       = single_term_title('', false);
-            $data['description'] = self::truncate(self::clean_text(term_description($term), 1000), self::AUTO_DESC);
+            $data['description'] = self::term_auto_description($term);
             $link = get_term_link($term);
             $data['url'] = is_wp_error($link) ? '' : $link;
         } elseif (is_author()) {
