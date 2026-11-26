@@ -4,6 +4,49 @@ Chaque nouvelle version s'ajoute en haut de ce fichier. Pour publier :
 changer le numéro dans l'en-tête du fichier principal (Version: et la constante),
 ajouter une entrée ici, puis Commit et Push dans GitHub Desktop.
 
+## 0.10.0 (2026-11-26)
+
+Auteur unique, profil Person complet, FAQPage dans le graphe, cohérence d'hôte et contrôle des blocs JSON-LD tiers. Cas de départ : menuiserie-charpente-brisset.fr, où un seul expert doit signer toutes les pages et tous les articles. Tout ce qui est nouveau est éteint par défaut : sans réglage, le graphe Schema est le même qu'en 0.9.0 (vérifié par comparaison automatique des deux versions).
+
+Auteur unique (Réglages > SEO Bridge, ou API `/meta/settings` : `single_author`, `single_author_types`)
+- Un compte WordPress choisi signe tous les contenus des types cochés (articles et pages par défaut), quel que soit l'utilisateur qui les crée ou les enregistre : éditeur, Enfold, API REST, modification rapide, importeur. Passe par le filtre `wp_insert_post_data`.
+- Laissés tels quels : révisions, brouillons automatiques, corbeille, fichiers joints, types non cochés. Le filtre `gsb_single_author_apply` permet d'exclure un cas précis.
+- Compte supprimé, retiré du site ou sans droit d'écriture (abonné) : refusé à l'enregistrement, et s'il le devient après coup WordPress reprend son comportement normal et l'écran le signale. Un compte supprimé remet le réglage à zéro.
+- Seuls la clé de l'API ou un administrateur peuvent changer ce réglage.
+- Attention : un compte de rôle Auteur qui enregistre un contenu le voit passer à l'auteur unique et ne peut plus le modifier ensuite. Les rôles Éditeur et Administrateur ne sont pas concernés.
+
+Réattribution des contenus existants (bouton dans les réglages, ou `POST /author/reassign`)
+- Sans `"confirm": true`, l'API donne seulement le nombre de contenus qui changeraient. Dans l'écran, une case de confirmation et une fenêtre de confirmation sont demandées.
+- Seul l'auteur change, directement en base comme le fait WordPress quand on supprime un compte en réattribuant ses contenus : pas de révision, date de modification inchangée, données du constructeur Enfold non touchées.
+- Contenus visés : publiés, programmés, brouillons, en attente et privés des types cochés.
+- Journal des 5 dernières réattributions (`GET /author/journal`) avec l'ancien auteur de chaque contenu. Retour arrière par le bouton Annuler ou `POST /author/undo` (`{"run": "<identifiant>"}`) : chaque contenu retrouve son ancien auteur, sauf s'il a changé d'auteur depuis. Éteindre l'auteur unique avant un retour arrière, sinon il sera réimposé au prochain enregistrement.
+
+Profil Person
+- Nouveaux champs dans l'écran du compte : fonction, domaines d'expertise, image, profils publics, page de présentation. Aussi par l'API : `GET` et `POST /author/profile/<id>` (avec la biographie et le nom affiché).
+- Le nœud Person garde son `@id` de la 0.9.0. Il reprend le nom affiché, la biographie, l'image, la fonction (`jobTitle`), les domaines (`knowsAbout`), les profils (`sameAs`). Un champ vide n'est jamais publié.
+- Adresse (`url`) : la page de présentation si elle est publiée et indexable ; sinon la page auteur seulement si les pages auteurs sont indexables ; sinon aucune.
+- Avec l'auteur unique : `worksFor` renvoie à l'Organization, un seul Person est publié sur les pages comme sur les articles, `Article.author` et `WebPage.author` renvoient à son `@id`, et la page de présentation devient une `ProfilePage`.
+
+FAQ
+- Mode autonome : la FAQ enregistrée par `/faq` devient un nœud `FAQPage` du graphe (`@id` adresse de la page suivie de `#faq`) au lieu d'un bloc séparé. Les questions et réponses sont publiées en texte brut : balises retirées, une espace entre deux paragraphes, entités décodées.
+- Protection anti-doublon, dans tous les modes : si le texte du contenu porte déjà un FAQPage (script JSON-LD écrit à la main dans un bloc de code `av_codeblock`, microdonnées, accordéon Enfold avec son option de balisage FAQ) ou si un bloc FAQPage a été poussé par `/jsonld`, SEO Bridge n'émet pas le sien. Choix retenu : ne rien retirer du texte affiché, pour ne jamais modifier le rendu d'un contenu. Le contrôle JSON-LD signale ces contenus pour qu'ils soient nettoyés, et une fois le script retiré du texte, le FAQPage de SEO Bridge prend le relais tout seul.
+- Le FAQPage ne sort qu'une fois par page, même si le thème appelle deux fois l'en-tête ou si Enfold passe deux fois par le texte. L'insertion automatique en fin de texte (`placement: "append"`) n'a lieu qu'une fois par page.
+- `GET /faq/<id>` et `POST /faq` rendent aussi `check` : comparaison entre la FAQ enregistrée et les accordéons Enfold du texte (même nombre, mêmes questions et réponses), et la source d'un éventuel FAQPage concurrent.
+
+Cohérence d'hôte
+- Tous les `@id`, `url` et `item` du graphe qui désignent le site partent de `home_url` : une adresse du même site écrite avec ou sans www, ou en http, est ramenée à la forme du site. Les adresses externes et les fichiers des images ne sont pas touchés.
+
+Contrôle des blocs JSON-LD tiers (bouton dans les réglages, ou `GET` et `POST /meta/jsonld-check`)
+- Lit l'accueil (et une page du site au choix) comme un visiteur, puis le texte des contenus publiés. Signale, sans rien modifier : JSON invalide (avec une position approchée de l'erreur), Organization ou LocalBusiness en doublon de celui du graphe, FAQPage écrit à la main ou en double, adresse du site avec un autre hôte.
+- Le dernier résultat est rendu dans `/meta/settings` sous `jsonld_check`.
+- Les blocs de SEO Bridge portent maintenant une classe (`graphin-seo-graph` pour le graphe, `graphin-seo-block` pour les autres) qui permet de les reconnaître.
+
+Sécurité
+- Le graphe du mode autonome est encodé avec `JSON_HEX_TAG` : un titre, une biographie ou une fonction contenant `</script>` ne peut plus sortir du bloc JSON-LD. Cette faille existait en 0.9.0 pour la biographie de l'auteur et les titres.
+
+Tests
+- Banc de tests en ligne de commande dans `tests/` (doubles de WordPress, base SQLite en mémoire) : `php tests/run.php`, et `php tests/snapshot.php <dossier>` pour comparer le graphe de deux versions. Le dossier n'est pas inclus dans le zip.
+
 ## 0.9.0 (2026-11-23)
 
 Graphe Schema du mode autonome complété sur les articles et les archives, comme le faisait Yoast. Cas de départ : cabinet-marque-ouest.com, où le passage de Yoast à SEO Bridge avait fait perdre Article, Person, CollectionPage et le fil d'Ariane des catégories.
