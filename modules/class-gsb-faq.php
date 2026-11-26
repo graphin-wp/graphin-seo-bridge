@@ -18,6 +18,12 @@ final class GSB_Faq
     const PLACEMENT_APPEND = 'append';
     const PLACEMENTS       = [self::PLACEMENT_MANUAL, self::PLACEMENT_APPEND];
 
+    /** @var array<int,bool> Contenus dont le FAQPage est déjà sorti pendant cette requête. */
+    private static $emitted = [];
+
+    /** @var array<int,bool> Contenus dont la FAQ a déjà été ajoutée en fin de texte pendant cette requête. */
+    private static $appended = [];
+
     public static function init()
     {
         add_shortcode('graphin_faq', [__CLASS__, 'shortcode']);
@@ -85,10 +91,15 @@ final class GSB_Faq
         if (has_shortcode($content, 'graphin_faq')) {
             return $content;
         }
+        /* Enfold et certains thèmes passent plusieurs fois par the_content : une seule insertion par requête. */
+        if (!empty(self::$appended[$post_id])) {
+            return $content;
+        }
         $items = self::get_items($post_id);
         if (empty($items)) {
             return $content;
         }
+        self::$appended[$post_id] = true;
         return $content . self::render_native($items);
     }
 
@@ -252,6 +263,171 @@ final class GSB_Faq
             '@context'   => 'https://schema.org',
             '@type'      => 'FAQPage',
             'mainEntity' => $main,
+        ];
+    }
+
+    /**
+     * Nœud FAQPage du graphe Schema (mode autonome), ou null. Mêmes questions
+     * et réponses que celles enregistrées par /faq, en texte brut : balises
+     * retirées (un saut de paragraphe devient une espace), entités décodées.
+     * Null aussi quand un autre FAQPage est déjà publié pour ce contenu (voir
+     * foreign_faq()) ou quand le FAQPage de ce contenu est déjà sorti.
+     */
+    public static function graph_node(int $post_id, string $canonical, string $lang): ?array
+    {
+        if (!self::should_emit($post_id)) {
+            return null;
+        }
+        $main = [];
+        foreach (self::get_items($post_id) as $item) {
+            $main[] = [
+                '@type'          => 'Question',
+                'name'           => self::plain_text((string) $item['q']),
+                'acceptedAnswer' => ['@type' => 'Answer', 'text' => self::plain_text((string) $item['a'])],
+            ];
+        }
+        return [
+            '@type'      => 'FAQPage',
+            '@id'        => $canonical . '#faq',
+            'url'        => $canonical,
+            'isPartOf'   => ['@id' => $canonical],
+            'inLanguage' => $lang,
+            'mainEntity' => $main,
+        ];
+    }
+
+    /** Texte brut d'une question ou d'une réponse, tel que publié dans le JSON-LD. */
+    public static function plain_text(string $html): string
+    {
+        $html = preg_replace('#<br\s*/?>|</(p|li|div|h[1-6]|tr|blockquote)>#i', ' ', $html);
+        $text = html_entity_decode(wp_strip_all_tags((string) $html), ENT_QUOTES | ENT_HTML5, 'UTF-8');
+        return trim((string) preg_replace('/[ \t\r\n]+/u', ' ', $text));
+    }
+
+    /** Le FAQPage de ce contenu doit-il sortir ? Des questions, aucun autre FAQPage, pas encore sorti. */
+    public static function should_emit(int $post_id): bool
+    {
+        if (!$post_id || !empty(self::$emitted[$post_id]) || !self::get_items($post_id)) {
+            return false;
+        }
+        return '' === self::foreign_faq($post_id);
+    }
+
+    public static function mark_emitted(int $post_id)
+    {
+        self::$emitted[$post_id] = true;
+    }
+
+    /** Remise à zéro entre deux rendus (tests, rendus successifs dans une même requête). */
+    public static function reset_request_state()
+    {
+        self::$emitted  = [];
+        self::$appended = [];
+    }
+
+    /**
+     * Autre source de FAQPage pour ce contenu, qui ferait doublon avec celui
+     * de SEO Bridge. Rend la raison ('' si aucune) :
+     * - 'content_jsonld' : script JSON-LD FAQPage écrit dans le texte
+     *   (bloc de code av_codeblock d'Enfold, bloc HTML…) ;
+     * - 'content_microdata' : balisage microdonnées FAQPage dans le texte ;
+     * - 'enfold_faq_markup' : accordéon Enfold réglé pour produire son propre
+     *   balisage FAQ (attribut faq_markup) ;
+     * - 'page_jsonld' / 'global_jsonld' : bloc FAQPage poussé par /jsonld.
+     *
+     * Choix de sécurité : SEO Bridge n'émet alors pas le sien et ne retire
+     * rien du texte. La page garde un seul FAQPage, celui écrit à la main ;
+     * le contrôle JSON-LD signale le cas pour qu'il soit nettoyé.
+     */
+    public static function foreign_faq(int $post_id): string
+    {
+        $post    = get_post($post_id);
+        $content = $post ? (string) $post->post_content : '';
+        if ('' !== $content) {
+            if (preg_match_all('#<script\b[^>]*application/ld\+json[^>]*>(.*?)</script>#is', $content, $m)) {
+                foreach ($m[1] as $json) {
+                    if (preg_match('/["\']@type["\']\s*:\s*(\[[^\]]*)?["\']FAQPage["\']/i', html_entity_decode($json, ENT_QUOTES | ENT_HTML5, 'UTF-8'))) {
+                        return 'content_jsonld';
+                    }
+                }
+            }
+            if (preg_match('#itemtype\s*=\s*["\']?https?://schema\.org/FAQPage#i', $content)) {
+                return 'content_microdata';
+            }
+            if (preg_match_all('/\[av_toggle_container\b([^\]]*)\]/i', $content, $tc)) {
+                foreach ($tc[1] as $attrs) {
+                    if (preg_match('/\bfaq_markup\s*=\s*([\'"])(.*?)\1/i', $attrs, $fm) && !in_array(strtolower(trim($fm[2])), ['', 'no', 'false', '0', 'disabled'], true)) {
+                        return 'enfold_faq_markup';
+                    }
+                }
+            }
+        }
+        if (class_exists('GSB_Jsonld')) {
+            foreach (GSB_Jsonld::get_for_post($post_id) as $block) {
+                if (is_array($block) && in_array('FAQPage', (array) ($block['@type'] ?? []), true)) {
+                    return 'page_jsonld';
+                }
+            }
+            foreach (GSB_Jsonld::get_global() as $block) {
+                if (is_array($block) && in_array('FAQPage', (array) ($block['@type'] ?? []), true)) {
+                    return 'global_jsonld';
+                }
+            }
+        }
+        return '';
+    }
+
+    /**
+     * Accordéons Enfold du texte : [[question, réponse], …] en texte brut,
+     * pour comparer le bloc visible avec la FAQ enregistrée.
+     */
+    public static function avia_toggles(string $content): array
+    {
+        $out = [];
+        if (!preg_match_all('/\[av_toggle\b([^\]]*)\](.*?)\[\/av_toggle\]/is', $content, $m, PREG_SET_ORDER)) {
+            return $out;
+        }
+        foreach ($m as $t) {
+            $title = '';
+            if (preg_match('/\btitle\s*=\s*([\'"])(.*?)\1/is', $t[1], $tm)) {
+                $title = $tm[2];
+            }
+            $out[] = [self::plain_text($title), self::plain_text(preg_replace('/\[\/?[A-Za-z0-9_\-]+[^\]]*\]/', ' ', $t[2]))];
+        }
+        return $out;
+    }
+
+    /**
+     * Comparaison entre la FAQ enregistrée (/faq) et les accordéons Enfold du
+     * texte. Les écarts d'espaces, d'apostrophes et de guillemets ne comptent
+     * pas (Enfold impose l'apostrophe typographique dans ses titres).
+     */
+    public static function consistency(int $post_id): array
+    {
+        $post    = get_post($post_id);
+        $toggles = $post ? self::avia_toggles((string) $post->post_content) : [];
+        $items   = self::get_items($post_id);
+        $norm    = static function (string $s): string {
+            $s = str_replace(['’', '‘', '“', '”', '«', '»', "\u{00A0}", "\u{202F}"], ["'", "'", '"', '"', '"', '"', ' ', ' '], $s);
+            return mb_strtolower(trim((string) preg_replace('/\s+/u', ' ', $s)));
+        };
+        $diff = [];
+        $n    = max(count($toggles), count($items));
+        for ($i = 0; $i < $n; $i++) {
+            $q  = isset($items[$i]) ? self::plain_text((string) $items[$i]['q']) : '';
+            $a  = isset($items[$i]) ? self::plain_text((string) $items[$i]['a']) : '';
+            $tq = $toggles[$i][0] ?? '';
+            $ta = $toggles[$i][1] ?? '';
+            if ($norm($q) !== $norm($tq) || $norm($a) !== $norm($ta)) {
+                $diff[] = ['position' => $i + 1, 'faq_q' => $q, 'avia_q' => $tq, 'same_answer' => $norm($a) === $norm($ta)];
+            }
+        }
+        return [
+            'faq_items'    => count($items),
+            'avia_toggles' => count($toggles),
+            'identical'    => $items && !$diff,
+            'differences'  => $diff,
+            'foreign_faq'  => self::foreign_faq($post_id),
         ];
     }
 

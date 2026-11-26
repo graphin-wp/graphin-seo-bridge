@@ -106,6 +106,57 @@ final class GSB_Admin
                 $redirect = add_query_arg('gsb_msg', $action . ($ok ? '' : '_manual'), $redirect);
                 break;
 
+            case 'author_save':
+                $types = isset($_POST['gsb_author_types']) ? array_map('sanitize_key', (array) wp_unslash($_POST['gsb_author_types'])) : [];
+                $saved = GSB_Author::save_settings([
+                    'single_author'       => isset($_POST['gsb_single_author']) ? (int) $_POST['gsb_single_author'] : 0,
+                    'single_author_types' => $types,
+                ]);
+                if (is_wp_error($saved)) {
+                    set_transient('gsb_author_error_' . get_current_user_id(), $saved->get_error_message(), 5 * MINUTE_IN_SECONDS);
+                    $redirect = add_query_arg('gsb_msg', 'author_error', $redirect);
+                } else {
+                    $redirect = add_query_arg('gsb_msg', 'author_saved', $redirect);
+                }
+                $redirect .= '#gsb-author';
+                break;
+
+            case 'author_reassign':
+                if (empty($_POST['gsb_reassign_confirm'])) {
+                    set_transient('gsb_author_error_' . get_current_user_id(), 'Cochez la case de confirmation avant de réattribuer les contenus.', 5 * MINUTE_IN_SECONDS);
+                    $redirect = add_query_arg('gsb_msg', 'author_error', $redirect) . '#gsb-author';
+                    break;
+                }
+                $report = GSB_Author::reassign(true);
+                if (is_wp_error($report)) {
+                    set_transient('gsb_author_error_' . get_current_user_id(), $report->get_error_message(), 5 * MINUTE_IN_SECONDS);
+                    $redirect = add_query_arg('gsb_msg', 'author_error', $redirect);
+                } else {
+                    set_transient('gsb_author_report_' . get_current_user_id(), $report, 5 * MINUTE_IN_SECONDS);
+                    $redirect = add_query_arg('gsb_msg', 'author_reassigned', $redirect);
+                }
+                $redirect .= '#gsb-author';
+                break;
+
+            case 'author_undo':
+                $run    = isset($_POST['gsb_run']) ? sanitize_text_field(wp_unslash($_POST['gsb_run'])) : '';
+                $report = GSB_Author::undo($run);
+                if (is_wp_error($report)) {
+                    set_transient('gsb_author_error_' . get_current_user_id(), $report->get_error_message(), 5 * MINUTE_IN_SECONDS);
+                    $redirect = add_query_arg('gsb_msg', 'author_error', $redirect);
+                } else {
+                    set_transient('gsb_author_report_' . get_current_user_id(), $report, 5 * MINUTE_IN_SECONDS);
+                    $redirect = add_query_arg('gsb_msg', 'author_undone', $redirect);
+                }
+                $redirect .= '#gsb-author';
+                break;
+
+            case 'jsonld_check':
+                $url = isset($_POST['gsb_check_url']) ? esc_url_raw(wp_unslash($_POST['gsb_check_url'])) : '';
+                GSB_Check::run($url);
+                $redirect = add_query_arg('gsb_msg', 'jsonld_checked', $redirect) . '#gsb-check';
+                break;
+
             case 'revoke':
                 GSB_Helpers::delete_key();
                 delete_transient('gsb_new_key_' . get_current_user_id());
@@ -172,6 +223,22 @@ final class GSB_Admin
                 <?php else : ?>
                     <div class="notice notice-error is-dismissible"><p>Import impossible : <?php echo esc_html(is_array($rep) ? implode(' ', (array) ($rep['errors'] ?? [$rep['error'] ?? ''])) : ''); ?></p></div>
                 <?php endif; ?>
+            <?php elseif ('author_saved' === $msg) : ?>
+                <div class="notice notice-success is-dismissible"><p>Réglage de l'auteur unique enregistré.</p></div>
+            <?php elseif ('author_error' === $msg) : ?>
+                <?php $err = get_transient('gsb_author_error_' . get_current_user_id()); delete_transient('gsb_author_error_' . get_current_user_id()); ?>
+                <div class="notice notice-error is-dismissible"><p><?php echo esc_html((string) $err); ?></p></div>
+            <?php elseif ('author_reassigned' === $msg || 'author_undone' === $msg) : ?>
+                <?php $rep = get_transient('gsb_author_report_' . get_current_user_id()); delete_transient('gsb_author_report_' . get_current_user_id()); ?>
+                <div class="notice notice-success is-dismissible"><p>
+                    <?php if ('author_reassigned' === $msg) : ?>
+                        Réattribution terminée : <?php echo (int) ($rep['changed'] ?? 0); ?> contenus passés à l'auteur unique (journal <?php echo esc_html((string) ($rep['run'] ?? '')); ?>).
+                    <?php else : ?>
+                        Retour arrière terminé : <?php echo (int) ($rep['restored'] ?? 0); ?> contenus rendus à leur ancien auteur, <?php echo (int) ($rep['skipped'] ?? 0); ?> laissés (auteur changé depuis).
+                    <?php endif; ?>
+                </p></div>
+            <?php elseif ('jsonld_checked' === $msg) : ?>
+                <div class="notice notice-success is-dismissible"><p>Contrôle JSON-LD terminé (résultat plus bas).</p></div>
             <?php elseif ('invalid' === $msg) : ?>
                 <div class="notice notice-error is-dismissible"><p>Clé invalide : 32 à 128 caractères, sans espace.</p></div>
             <?php endif; ?>
@@ -326,6 +393,9 @@ final class GSB_Admin
                 <?php submit_button('Enregistrer les réglages du mode autonome', 'secondary'); ?>
             </form>
 
+            <?php self::render_author_section(); ?>
+            <?php self::render_check_section(); ?>
+
             <h2 class="title" id="gsb-cache">Cache navigateur</h2>
             <p>Donne une durée de cache aux images (6 mois), polices (1 an), CSS et JS (30 jours) via le <code>.htaccess</code>, et ajoute un en-tête <code>Cache-Control</code> aux pages publiques des visiteurs anonymes (revalidation + ETag, réponse 304 si la page n\'a pas changé, aucune page périmée). Ce n'est pas un cache de pages : WordPress génère toujours la page.</p>
             <p>État : <strong><?php echo GSB_Cache::enabled() ? 'activé' : 'désactivé'; ?></strong>
@@ -347,6 +417,9 @@ final class GSB_Admin
                     <tr><td><code>/meta</code>, <code>/meta/&lt;id&gt;</code>, <code>/meta/bulk</code></td><td>GET · POST</td><td>Titre SEO, meta description, image de partage (unitaire ou lot de 200 max)</td></tr>
                     <tr><td><code>/meta/default-image</code></td><td>GET · POST</td><td>Image de partage par défaut du site</td></tr>
                     <tr><td><code>/meta/settings</code>, <code>/meta/import-yoast</code></td><td>GET · POST</td><td>Réglages du mode autonome, import depuis Yoast</td></tr>
+                    <tr><td><code>/meta/jsonld-check</code></td><td>GET · POST</td><td>Contrôle des blocs JSON-LD tiers (lecture seule)</td></tr>
+                    <tr><td><code>/author/reassign</code>, <code>/author/undo</code>, <code>/author/journal</code></td><td>GET · POST</td><td>Auteur unique : réattribution des contenus existants, retour arrière, journal (clé ou administrateur)</td></tr>
+                    <tr><td><code>/author/profile/&lt;id&gt;</code></td><td>GET · POST</td><td>Profil Person d'un compte (fonction, domaines, image, profils, page de présentation, bio)</td></tr>
                     <tr><td><code>/faq</code>, <code>/faq/&lt;id&gt;</code></td><td>GET · POST</td><td>FAQ d'une page (accordéon + FAQPage JSON-LD synchrones). Paramètre <code>placement</code> : <code>manual</code> (défaut) ou <code>append</code> (insertion automatique).</td></tr>
                 </tbody>
             </table>
@@ -380,6 +453,140 @@ final class GSB_Admin
             </table>
             <p>Dans tous les cas, les questions/réponses se mettent à jour uniquement via l'API — le JSON-LD <code>FAQPage</code> suit automatiquement.</p>
         </div>
+        <?php
+    }
+
+    /* ── Auteur unique ── */
+
+    private static function render_author_section()
+    {
+        $as      = GSB_Author::settings();
+        $pub     = GSB_Author::public_settings();
+        $types   = GSB_Author::eligible_types();
+        $users   = get_users(['fields' => 'all', 'number' => 500, 'orderby' => 'display_name']);
+        $preview = GSB_Author::active_id() ? GSB_Author::reassign(false) : null;
+        $journal = GSB_Author::journal_summary();
+        ?>
+        <h2 class="title" id="gsb-author">Auteur unique</h2>
+        <p>Un seul compte signe tous les contenus des types cochés, quel que soit l'utilisateur qui les crée ou les modifie (éditeur, Enfold, API, importeur). Éteint quand aucun compte n'est choisi. Le profil public de l'auteur (fonction, domaines d'expertise, image, profils, page de présentation) se remplit dans l'écran de son compte.</p>
+        <?php if ('' !== $pub['single_author_issue']) : ?>
+            <p style="color:#b32d2e;"><?php echo esc_html(GSB_Author::problem_label($pub['single_author_issue'])); ?></p>
+        <?php endif; ?>
+        <form method="post">
+            <?php wp_nonce_field(self::NONCE_ACTION); ?>
+            <input type="hidden" name="gsb_action" value="author_save">
+            <table class="form-table" style="max-width:820px;">
+                <tr><th scope="row"><label for="gsb_single_author">Compte auteur</label></th><td>
+                    <select id="gsb_single_author" name="gsb_single_author">
+                        <option value="0">Éteint (chaque contenu garde son auteur)</option>
+                        <?php foreach ((array) $users as $u) : ?>
+                            <?php if (!user_can($u, 'edit_posts') && (int) $u->ID !== (int) $as['single_author']) { continue; } ?>
+                            <option value="<?php echo (int) $u->ID; ?>" <?php selected((int) $as['single_author'], (int) $u->ID); ?>><?php echo esc_html($u->display_name . ' (id ' . $u->ID . ')'); ?></option>
+                        <?php endforeach; ?>
+                    </select>
+                    <?php if ($as['single_author']) : ?><a href="<?php echo esc_url(get_edit_user_link((int) $as['single_author']) . '#gsb-person'); ?>" style="margin-left:8px;">Profil public de l'auteur</a><?php endif; ?>
+                </td></tr>
+                <tr><th scope="row">Types de contenus</th><td>
+                    <?php foreach ($types as $name => $label) : ?>
+                        <label style="margin-right:14px;"><input type="checkbox" name="gsb_author_types[]" value="<?php echo esc_attr($name); ?>" <?php checked(in_array($name, $as['single_author_types'], true)); ?>> <?php echo esc_html($label); ?></label>
+                    <?php endforeach; ?>
+                </td></tr>
+            </table>
+            <?php submit_button('Enregistrer l\'auteur unique', 'secondary'); ?>
+        </form>
+
+        <?php if (is_array($preview)) : ?>
+            <h3>Contenus existants</h3>
+            <?php if (0 === (int) $preview['count']) : ?>
+                <p>Tous les contenus des types cochés sont déjà signés par l'auteur unique.</p>
+            <?php else : ?>
+                <p><?php echo (int) $preview['count']; ?> contenus des types cochés (publiés, programmés, brouillons, en attente, privés) ont un autre auteur
+                    (<?php echo esc_html(implode(', ', array_map(static function ($t, $n) { return $t . ' : ' . $n; }, array_keys($preview['by_type']), $preview['by_type']))); ?>).
+                    La réattribution change seulement l'auteur : ni la date de modification, ni le texte, ni les données d'Enfold. Chaque changement est inscrit au journal et peut être annulé.</p>
+                <form method="post" onsubmit="return confirm('Réattribuer <?php echo (int) $preview['count']; ?> contenus à l\'auteur unique ?');">
+                    <?php wp_nonce_field(self::NONCE_ACTION); ?>
+                    <input type="hidden" name="gsb_action" value="author_reassign">
+                    <label><input type="checkbox" name="gsb_reassign_confirm" value="1"> Je confirme la réattribution de ces <?php echo (int) $preview['count']; ?> contenus</label><br>
+                    <?php submit_button('Réattribuer les contenus existants', 'primary', 'submit', false); ?>
+                </form>
+            <?php endif; ?>
+        <?php endif; ?>
+
+        <?php if ($journal) : ?>
+            <h3>Journal des réattributions</h3>
+            <table class="widefat striped" style="max-width:820px;">
+                <thead><tr><th>Date (UTC)</th><th>Contenus</th><th>Auteur imposé</th><th>État</th><th></th></tr></thead>
+                <tbody>
+                <?php foreach ($journal as $run) : ?>
+                    <tr>
+                        <td><?php echo esc_html($run['time']); ?></td>
+                        <td><?php echo (int) $run['count']; ?></td>
+                        <td><?php echo esc_html('id ' . $run['author']); ?></td>
+                        <td><?php echo '' !== $run['undone'] ? esc_html('annulée le ' . $run['undone']) : 'appliquée'; ?></td>
+                        <td><?php if ('' === $run['undone']) : ?>
+                            <form method="post" onsubmit="return confirm('Rendre ces contenus à leur ancien auteur ? Pensez à éteindre l\'auteur unique avant, sinon il sera réimposé au prochain enregistrement.');">
+                                <?php wp_nonce_field(self::NONCE_ACTION); ?>
+                                <input type="hidden" name="gsb_action" value="author_undo">
+                                <input type="hidden" name="gsb_run" value="<?php echo esc_attr($run['id']); ?>">
+                                <?php submit_button('Annuler', 'small', 'submit', false); ?>
+                            </form>
+                        <?php endif; ?></td>
+                    </tr>
+                <?php endforeach; ?>
+                </tbody>
+            </table>
+        <?php endif; ?>
+        <?php
+    }
+
+    /* ── Contrôle JSON-LD ── */
+
+    private static function render_check_section()
+    {
+        $last = GSB_Check::last();
+        ?>
+        <h2 class="title" id="gsb-check">Contrôle des blocs JSON-LD tiers</h2>
+        <p>Lit l'accueil (et la page indiquée) comme un visiteur, puis le texte des contenus publiés, et signale les blocs JSON-LD ajoutés hors de SEO Bridge : JSON invalide, Organization ou LocalBusiness en doublon, FAQPage écrit à la main, adresse du site avec un autre hôte. Rien n'est modifié.</p>
+        <form method="post" style="margin:0 0 10px;">
+            <?php wp_nonce_field(self::NONCE_ACTION); ?>
+            <input type="hidden" name="gsb_action" value="jsonld_check">
+            <input type="url" name="gsb_check_url" placeholder="<?php echo esc_attr(home_url('/') . '…'); ?>" style="width:420px;max-width:100%;">
+            <?php submit_button('Contrôler le JSON-LD', 'secondary', 'submit', false); ?>
+        </form>
+        <?php if ($last) : ?>
+            <p>Dernier contrôle : <?php echo esc_html((string) $last['checked']); ?> UTC, <?php echo count((array) $last['findings']); ?> constat(s).</p>
+            <?php foreach ((array) ($last['errors'] ?? []) as $e) : ?>
+                <p style="color:#b32d2e;">Lecture impossible de <?php echo esc_html((string) $e['url']); ?> : <?php echo esc_html((string) $e['error']); ?></p>
+            <?php endforeach; ?>
+            <?php if (!empty($last['findings'])) : ?>
+                <table class="widefat striped" style="max-width:980px;">
+                    <thead><tr><th>Où</th><th>Constat</th><th>Détail</th></tr></thead>
+                    <tbody>
+                    <?php foreach ((array) $last['findings'] as $f) : ?>
+                        <tr>
+                            <td><?php
+                                if (!empty($f['post_id'])) {
+                                    $link = get_edit_post_link((int) $f['post_id']);
+                                    echo $link ? '<a href="' . esc_url($link) . '">' . esc_html(get_the_title((int) $f['post_id']) . ' (id ' . (int) $f['post_id'] . ')') . '</a>' : esc_html('id ' . (int) $f['post_id']);
+                                } else {
+                                    echo esc_html((string) ($f['url'] ?? '') . ' (' . (string) ($f['where'] ?? '') . ')');
+                                }
+                            ?></td>
+                            <td><?php echo esc_html((string) ($f['note'] ?? $f['kind'])); ?></td>
+                            <td><?php echo esc_html(trim(implode(' ', array_filter([
+                                isset($f['type']) ? (string) $f['type'] : '',
+                                isset($f['error']) ? (string) $f['error'] : '',
+                                isset($f['position']) ? (string) $f['position'] : '',
+                                isset($f['value']) ? (string) $f['value'] : '',
+                                isset($f['count']) ? 'x' . (int) $f['count'] : '',
+                                isset($f['length']) ? (int) $f['length'] . ' caractères' : '',
+                            ])))); ?></td>
+                        </tr>
+                    <?php endforeach; ?>
+                    </tbody>
+                </table>
+            <?php endif; ?>
+        <?php endif; ?>
         <?php
     }
 }

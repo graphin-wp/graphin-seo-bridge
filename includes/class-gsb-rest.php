@@ -77,6 +77,123 @@ final class GSB_Rest
         register_rest_route(GSB_REST_NS, '/meta/import-yoast', [
             'methods' => 'POST', 'callback' => [__CLASS__, 'standalone_import_yoast'], 'permission_callback' => $auth,
         ]);
+
+        /* Contrôle des blocs JSON-LD tiers (lecture seule sur le site) */
+        register_rest_route(GSB_REST_NS, '/meta/jsonld-check', [
+            ['methods' => 'GET',  'callback' => [__CLASS__, 'jsonld_check_get'], 'permission_callback' => $auth],
+            ['methods' => 'POST', 'callback' => [__CLASS__, 'jsonld_check_run'], 'permission_callback' => $auth],
+        ]);
+
+        /* Auteur unique : réattribution, journal, retour arrière, profil Person */
+        $admin = ['GSB_Helpers', 'check_admin_auth'];
+        register_rest_route(GSB_REST_NS, '/author/reassign', [
+            'methods' => 'POST', 'callback' => [__CLASS__, 'author_reassign'], 'permission_callback' => $admin,
+        ]);
+        register_rest_route(GSB_REST_NS, '/author/undo', [
+            'methods' => 'POST', 'callback' => [__CLASS__, 'author_undo'], 'permission_callback' => $admin,
+        ]);
+        register_rest_route(GSB_REST_NS, '/author/journal', [
+            'methods' => 'GET', 'callback' => [__CLASS__, 'author_journal'], 'permission_callback' => $admin,
+        ]);
+        register_rest_route(GSB_REST_NS, '/author/profile/(?P<id>\d+)', [
+            ['methods' => 'GET',  'callback' => [__CLASS__, 'author_profile_get'], 'permission_callback' => [__CLASS__, 'can_edit_profile']],
+            ['methods' => 'POST', 'callback' => [__CLASS__, 'author_profile_set'], 'permission_callback' => [__CLASS__, 'can_edit_profile']],
+        ]);
+    }
+
+    /* ── Auteur unique ── */
+
+    /** Profil d'un compte : la clé, ou le droit de modifier ce compte. */
+    public static function can_edit_profile(WP_REST_Request $request): bool
+    {
+        return GSB_Helpers::key_auth($request) || current_user_can('edit_user', (int) $request['id']);
+    }
+
+    public static function author_reassign(WP_REST_Request $request)
+    {
+        $confirm = filter_var($request->get_param('confirm'), FILTER_VALIDATE_BOOLEAN);
+        $report  = GSB_Author::reassign($confirm);
+        return is_wp_error($report) ? $report : rest_ensure_response($report);
+    }
+
+    public static function author_undo(WP_REST_Request $request)
+    {
+        $run = sanitize_text_field((string) $request->get_param('run'));
+        if ('' === $run) {
+            return new WP_Error('graphin_bad_request', 'Paramètre "run" attendu (identifiant donné par /author/reassign ou /author/journal).', ['status' => 400]);
+        }
+        $report = GSB_Author::undo($run);
+        return is_wp_error($report) ? $report : rest_ensure_response($report);
+    }
+
+    public static function author_journal(WP_REST_Request $request)
+    {
+        return rest_ensure_response(['runs' => GSB_Author::journal_summary()]);
+    }
+
+    public static function author_profile_get(WP_REST_Request $request)
+    {
+        $uid  = (int) $request['id'];
+        $user = get_userdata($uid);
+        if (!$user) {
+            return new WP_Error('graphin_not_found', 'Compte introuvable.', ['status' => 404]);
+        }
+        return rest_ensure_response(self::profile_response($uid));
+    }
+
+    /** POST /author/profile/<id> : job_title, knows_about, image, same_as, about_page, description (bio). Clé absente : inchangée. */
+    public static function author_profile_set(WP_REST_Request $request)
+    {
+        $uid  = (int) $request['id'];
+        $user = get_userdata($uid);
+        if (!$user) {
+            return new WP_Error('graphin_not_found', 'Compte introuvable.', ['status' => 404]);
+        }
+        $values = [];
+        foreach (['job_title', 'knows_about', 'image', 'same_as', 'about_page'] as $key) {
+            if (null !== $request->get_param($key)) {
+                $values[$key] = $request->get_param($key);
+            }
+        }
+        GSB_Author::save_profile($uid, $values);
+        $user_data = ['ID' => $uid];
+        foreach (['description' => 'description', 'display_name' => 'display_name', 'first_name' => 'first_name', 'last_name' => 'last_name'] as $param => $field) {
+            if (null !== $request->get_param($param) && is_scalar($request->get_param($param))) {
+                $user_data[$field] = 'description' === $field
+                    ? sanitize_textarea_field((string) $request->get_param($param))
+                    : sanitize_text_field((string) $request->get_param($param));
+            }
+        }
+        if (count($user_data) > 1) {
+            $res = wp_update_user($user_data);
+            if (is_wp_error($res)) {
+                return $res;
+            }
+        }
+        return rest_ensure_response(self::profile_response($uid));
+    }
+
+    private static function profile_response(int $uid): array
+    {
+        $user = get_userdata($uid);
+        return [
+            'id'      => $uid,
+            'name'    => GSB_Author::person_name($user),
+            'profile' => GSB_Author::profile_values($uid) + ['description' => (string) $user->description],
+            'person'  => GSB_Author::person_node($uid, home_url('/') . '#organization', $uid === GSB_Author::active_id(), (bool) GSB_Standalone::settings()['author_noindex']),
+        ];
+    }
+
+    /* ── Contrôle JSON-LD ── */
+
+    public static function jsonld_check_get(WP_REST_Request $request)
+    {
+        return rest_ensure_response(GSB_Check::last());
+    }
+
+    public static function jsonld_check_run(WP_REST_Request $request)
+    {
+        return rest_ensure_response(GSB_Check::run((string) $request->get_param('url')));
     }
 
     /* ── Noindex ── */
@@ -205,6 +322,7 @@ final class GSB_Rest
             'items'     => GSB_Faq::get_items($post->ID),
             'placement' => GSB_Faq::get_placement($post->ID),
             'jsonld'    => GSB_Faq::build_jsonld($post->ID),
+            'check'     => GSB_Faq::consistency($post->ID),
         ]);
     }
 
@@ -258,6 +376,7 @@ final class GSB_Rest
             'items'     => $items,
             'placement' => $placement,
             'jsonld'    => GSB_Faq::build_jsonld($post->ID),
+            'check'     => GSB_Faq::consistency($post->ID),
         ]);
     }
 
@@ -386,19 +505,47 @@ final class GSB_Rest
 
     public static function standalone_settings_get(WP_REST_Request $request)
     {
-        return rest_ensure_response(GSB_Standalone::public_settings() + ['other_seo_plugin' => GSB_Standalone::other_seo_plugin()]);
+        return rest_ensure_response(self::settings_response());
+    }
+
+    private static function settings_response(): array
+    {
+        return GSB_Standalone::public_settings()
+            + ['other_seo_plugin' => GSB_Standalone::other_seo_plugin()]
+            + GSB_Author::public_settings()
+            + ['jsonld_check' => GSB_Check::summary()];
     }
 
     /** POST /meta/settings : champs du mode autonome (enabled, separator, org_name, same_as…). */
     public static function standalone_settings_set(WP_REST_Request $request)
     {
+        /* Auteur unique : réglage de niveau administrateur (clé ou manage_options). */
+        $author = [];
+        foreach (array_keys(GSB_Author::defaults()) as $key) {
+            if (null !== $request->get_param($key)) {
+                $author[$key] = $request->get_param($key);
+            }
+        }
+        if ($author) {
+            if (!GSB_Helpers::check_admin_auth($request)) {
+                return new WP_Error('graphin_forbidden', 'Le réglage de l\'auteur unique demande la clé ou un compte administrateur.', ['status' => 403]);
+            }
+            $saved = GSB_Author::save_settings($author);
+            if (is_wp_error($saved)) {
+                return $saved;
+            }
+        }
+
         $values = [];
         foreach (array_merge(array_keys(GSB_Standalone::defaults()), array_keys(GSB_Standalone::IDENTITY_KEYS)) as $key) {
             if (null !== $request->get_param($key)) {
                 $values[$key] = $request->get_param($key);
             }
         }
-        return rest_ensure_response(GSB_Standalone::save_settings($values));
+        if ($values) {
+            GSB_Standalone::save_settings($values);
+        }
+        return rest_ensure_response(self::settings_response());
     }
 
     public static function standalone_import_yoast(WP_REST_Request $request)

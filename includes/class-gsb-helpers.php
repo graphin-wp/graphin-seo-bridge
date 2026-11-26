@@ -142,6 +142,12 @@ final class GSB_Helpers
      */
     public static function check_auth(WP_REST_Request $request): bool
     {
+        return self::key_auth($request) || current_user_can('edit_others_posts');
+    }
+
+    /** La requête porte-t-elle la bonne clé X-Graphin-Key ? */
+    public static function key_auth(WP_REST_Request $request): bool
+    {
         $expected = self::get_active_key();
         if ($expected !== '') {
             $provided = (string) $request->get_header('x-graphin-key');
@@ -149,7 +155,16 @@ final class GSB_Helpers
                 return true;
             }
         }
-        return current_user_can('edit_others_posts');
+        return false;
+    }
+
+    /**
+     * Actions de niveau administrateur (auteur unique, réattribution des
+     * contenus, retour arrière) : la clé, ou un compte qui gère le site.
+     */
+    public static function check_admin_auth(WP_REST_Request $request): bool
+    {
+        return self::key_auth($request) || current_user_can('manage_options');
     }
 
     /**

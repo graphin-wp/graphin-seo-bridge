@@ -7,6 +7,9 @@ Pont REST entre la plateforme SEO/GEO Graph'in et WordPress. Quatre métiers, z�
 3. **JSON-LD** — injection de blocs schema.org dans le `<head>`, en global (ex. `LocalBusiness` site-wide) ou scoped par page. Chaque bloc dans son propre `<script type="application/ld+json">`, jamais fusionnés.
 4. **FAQ multi-builder** — une seule source de vérité (les Q/R poussées par l'agent) qui produit plusieurs rendus toujours synchrones avec le `FAQPage` JSON-LD injecté automatiquement dans le `<head>` : bloc Gutenberg natif (aperçu live), widget Elementor natif (`.elementor-accordion`), module Divi (`et_pb_accordion`), shortcode universel `[graphin_faq]`, et insertion automatique en fin de contenu (`placement: "append"`) pour un affichage sans intervention humaine.
 
+5. **Auteur unique et profil Person** (depuis 0.10.0, éteint par défaut) : un compte choisi signe tous les contenus des types cochés, quel que soit l'utilisateur qui les crée ou les modifie. Les contenus existants se réattribuent en un clic, avec un journal et un retour arrière. Le profil du compte (fonction, domaines d'expertise, image, profils, page de présentation) alimente un nœud Person complet dans le graphe Schema.
+6. **Contrôle JSON-LD** (depuis 0.10.0) : repère les blocs JSON-LD ajoutés hors de SEO Bridge qui sont invalides ou en doublon (Organization, LocalBusiness, FAQPage), sans les modifier.
+
 ## Fiche d'identité du site
 
 Nom, description, organisation, logo, profils sociaux, raison sociale, SIRET, TVA, adresse, téléphone, e-mail et pages légales sont tenus par une bibliothèque commune aux extensions Graph'in, embarquée dans `includes/graphin-identity/` (voir son README). Écran : Réglages → Identité du site.
@@ -28,10 +31,13 @@ graphin-seo-bridge/
 ├── modules/
 │   ├── class-gsb-meta.php            # Titre, meta description, Open Graph, Twitter, encadré d'édition
 │   ├── class-gsb-standalone.php      # Mode autonome : canonical, robots, graphe Schema, sitemaps, import Yoast
+│   ├── class-gsb-author.php          # Auteur unique, réattribution, profil Person
+│   ├── class-gsb-check.php           # Contrôle des blocs JSON-LD tiers
 │   ├── class-gsb-noindex.php         # wp_robots, X-Robots-Tag, sitemaps
 │   ├── class-gsb-jsonld.php          # Impression wp_head + stockage des blocs
 │   ├── class-gsb-faq.php             # Stockage, shortcode, bloc Gutenberg, auto-append
 │   └── class-gsb-faq-elementor.php   # Widget Elementor natif (chargé si Elementor actif)
+├── tests/                            # Banc de tests CLI (hors zip) : php tests/run.php
 └── README.md
 ```
 
@@ -61,6 +67,21 @@ Toutes les routes acceptent :
 | `/meta/default-image` | GET · POST | `{ "image_id": 456 \| "image_url": "…" }` — image de partage par défaut du site |
 | `/meta/settings` | GET · POST | Mode autonome : `enabled`, `separator`, `site_name`, `site_description`, `org_name`, `org_logo`, `same_as`, `facebook`, `author_noindex`, `attachment_redirect` |
 | `/meta/import-yoast` | POST | Reprend les réglages et les valeurs de chaque page depuis Yoast (Yoast doit être actif) |
+| `/meta/settings` (suite) | GET · POST | Auteur unique : `single_author` (identifiant du compte, 0 = éteint), `single_author_types` (ex. `["post","page"]`). En lecture : `single_author_active`, `single_author_name`, `single_author_issue`, et `jsonld_check` (dernier contrôle). Écriture réservée à la clé ou à un administrateur |
+| `/meta/jsonld-check` | GET · POST | Dernier contrôle des blocs JSON-LD tiers, ou nouveau contrôle (`{ "url": "…" }` facultatif, page du site à lire en plus de l'accueil) |
+
+### Auteur unique et profil Person
+
+Réservé à la clé ou à un administrateur, sauf le profil (clé ou droit de modifier ce compte).
+
+| Route | Méthode | Corps / retour |
+|---|---|---|
+| `/author/reassign` | POST | `{ "confirm": true }` réattribue les contenus existants des types cochés à l'auteur unique. Sans `confirm`, rend seulement le nombre de contenus concernés |
+| `/author/journal` | GET | Dernières réattributions (5 au plus) : identifiant, date, nombre de contenus, état |
+| `/author/undo` | POST | `{ "run": "<identifiant>" }` rend à chaque contenu son ancien auteur (sauf s'il a changé depuis) |
+| `/author/profile/<id>` | GET · POST | `job_title`, `knows_about` (liste), `image` (identifiant de médiathèque ou adresse), `same_as` (liste d'adresses), `about_page` (identifiant de page), `description` (biographie), `display_name`. Rend aussi le nœud Person tel qu'il sera publié |
+
+Activer sur un site : 1. créer ou choisir le compte et remplir son profil (biographie, fonction, domaines, page de présentation), 2. choisir ce compte comme auteur unique, 3. réattribuer les contenus existants, 4. vérifier le graphe d'une page et d'un article.
 
 Titre limité à 200 caractères, description à 320 (viser 50-60 et 140-155).
 
@@ -90,7 +111,7 @@ Chaque bloc doit contenir `@context` et `@type`. Maximum 10 blocs par scope.
 
 | Route | Méthode | Corps / retour |
 |---|---|---|
-| `/faq/<id>` | GET | Items + `placement` actif + aperçu du JSON-LD généré |
+| `/faq/<id>` | GET | Items + `placement` actif + aperçu du JSON-LD généré + `check` (comparaison avec les accordéons Enfold du texte, FAQPage concurrent éventuel) |
 | `/faq` | POST | `{ "id": 123 \| "url": "…", "items": [ { "q": "…", "a": "…" } ], "placement": "manual" \| "append" }` — `items: []` supprime tout, max 50 questions. `placement` optionnel, défaut `"manual"` |
 
 ## Exemples
@@ -149,5 +170,6 @@ Si l'agent pousse la FAQ avec `"placement": "append"` sur `POST /faq`, elle est 
 
 - **Une donnée, N rendus.** L'agent pousse la liste des Q/R ; l'accordéon (quel que soit le builder) et le `FAQPage` JSON-LD en sont dérivés. Ils ne peuvent pas diverger.
 - **Sécurité d'impression.** `wp_json_encode` échappe les slashes : `</script>` devient `<\/script>`, aucune injection possible dans le `<head>`.
+- **Un seul FAQPage par page.** En mode autonome, la FAQ est un nœud du graphe. Si le texte d'un contenu porte déjà un FAQPage (script écrit à la main, microdonnées, option de balisage FAQ d'un accordéon Enfold) ou si un FAQPage a été poussé par `/jsonld`, SEO Bridge n'émet pas le sien et ne retire rien du texte : le contrôle JSON-LD signale le contenu à nettoyer.
 - **Désinstallation non destructive.** Les metas (`_graphin_noindex`, `_graphin_jsonld`, `_graphin_faq`) et l'option globale sont conservées : on ne ré-indexe jamais 175 pages ni ne supprime un balisage par accident en supprimant un plugin.
 - **Clé gérée dans l'admin, stockée chiffrée.** AES-256-GCM avec clé dérivée des salts WordPress (pattern Agent-Ready) : un export SQL ne suffit pas à la lire. Affichée en clair une seule fois, à la génération. La constante `GRAPHIN_SEO_BRIDGE_KEY` (wp-config.php) reste supportée et prioritaire.
