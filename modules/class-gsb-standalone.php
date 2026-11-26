@@ -5,7 +5,7 @@
  * Complète le module Meta pour remplacer entièrement Yoast SEO ou Rank Math :
  * canonical, balises robots, graphe Schema (WebSite, Organization, WebPage,
  * ImageObject, BreadcrumbList, Article et Person sur les articles,
- * CollectionPage sur les archives), sitemaps du core (anciennes adresses
+ * CollectionPage sur les archives, FAQPage), sitemaps du core (anciennes adresses
  * redirigées, sitemap des auteurs retiré), pages de fichiers joints redirigées
  * vers le fichier, pages auteurs en noindex, import des valeurs de Yoast.
  *
@@ -41,6 +41,15 @@ final class GSB_Standalone
 
     /** @var array */
     private static $cache = [];
+
+    /** @var bool */
+    private static $printed = false;
+
+    /** Remise à zéro entre deux rendus (tests). */
+    public static function reset_request_state()
+    {
+        self::$printed = false;
+    }
 
     /* ═══════════════════════════ Démarrage ═══════════════════════════ */
 
@@ -337,9 +346,11 @@ final class GSB_Standalone
 
     public static function print_head()
     {
-        if (is_feed() || is_robots() || is_trackback()) {
+        /* Une seule fois par requête, même si le thème appelle wp_head deux fois. */
+        if (self::$printed || is_feed() || is_robots() || is_trackback()) {
             return;
         }
+        self::$printed = true;
         $id        = self::singular_id();
         $canonical = self::canonical();
         $out       = [];
@@ -353,9 +364,12 @@ final class GSB_Standalone
         }
 
         $graph = self::graph($id, $canonical);
+        if ($graph && $id && self::graph_has_type($graph, 'FAQPage')) {
+            GSB_Faq::mark_emitted($id);
+        }
         if ($graph) {
             $out[] = '<script type="application/ld+json" class="graphin-seo-graph">'
-                . wp_json_encode(['@context' => 'https://schema.org', '@graph' => $graph], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)
+                . wp_json_encode(['@context' => 'https://schema.org', '@graph' => $graph], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_HEX_TAG)
                 . '</script>';
         }
         if ($out) {
@@ -384,14 +398,31 @@ final class GSB_Standalone
         if ($id && '' !== $canonical) {
             $post     = get_post($id);
             $resolved = GSB_Meta::resolve_for_post($id);
+            /*
+             * Auteur unique actif sur ce type de contenu : la page et l'article
+             * renvoient au même nœud Person, enrichi (worksFor). Sinon, comme en
+             * 0.9.0 : Person seulement sur les articles, d'après l'auteur enregistré.
+             */
+            $enriched = $post && GSB_Author::active_id() && GSB_Author::applies_to_type($post->post_type);
+            $person   = null;
+            if ($post && ($enriched || 'post' === $post->post_type)) {
+                $person = GSB_Author::person_node(GSB_Author::author_id_for($post), $org_id, $enriched, (bool) self::settings()['author_noindex']);
+            }
+            $profile  = $enriched && $person && $id === GSB_Author::about_page_id(GSB_Author::author_id_for($post));
             $webpage  = [
                 /* Page des articles, page Boutique : listes de contenus, comme Yoast. */
-                '@type'    => is_singular() ? 'WebPage' : 'CollectionPage',
+                '@type'    => $profile ? 'ProfilePage' : (is_singular() ? 'WebPage' : 'CollectionPage'),
                 '@id'      => $canonical,
                 'url'      => $canonical,
                 'name'     => self::title($id),
                 'isPartOf' => ['@id' => $site_id],
             ];
+            if ($enriched && $person) {
+                $webpage['author'] = ['@id' => $person['@id']];
+            }
+            if ($profile) {
+                $webpage['mainEntity'] = ['@id' => $person['@id']];
+            }
             $thumb   = (int) get_post_thumbnail_id($id);
             $primary = $thumb ? self::image_from((string) $thumb) : [];
             if ($primary) {
@@ -426,7 +457,14 @@ final class GSB_Standalone
             $graph[] = self::breadcrumb_list($canonical, self::trail($id));
 
             if ($post && 'post' === $post->post_type) {
-                array_push($graph, ...self::article($post, $canonical, $primary, $org_id, $lang));
+                $graph[] = self::article($post, $canonical, $primary, $org_id, $lang, $person);
+            }
+            if ($person) {
+                $graph[] = $person;
+            }
+            $faq = GSB_Faq::graph_node($id, $canonical, $lang);
+            if ($faq) {
+                $graph[] = $faq;
             }
         } elseif ('' !== $canonical && self::is_collection()) {
             $term       = get_queried_object();
@@ -493,7 +531,59 @@ final class GSB_Standalone
         }
         $graph[] = $org;
 
-        return $graph;
+        return self::same_host($graph, $home);
+    }
+
+    /** Le graphe contient-il un nœud de ce type ? */
+    public static function graph_has_type(array $graph, string $type): bool
+    {
+        foreach ($graph as $node) {
+            if (is_array($node) && in_array($type, (array) ($node['@type'] ?? []), true)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Cohérence d'hôte : chaque @id, url et item du graphe qui désigne le site
+     * lui-même part de la base canonique (home_url), avec ou sans www selon
+     * le site. Une adresse du même site écrite avec l'autre forme (www ou
+     * non, http ou https) est réécrite ; une adresse externe est laissée.
+     * Les adresses de fichiers (url et contentUrl des ImageObject) ne sont
+     * pas touchées : elles peuvent venir d'un CDN.
+     */
+    public static function same_host(array $node, string $home, string $type = '', bool $list_of_urls = false)
+    {
+        $base = wp_parse_url($home);
+        if (empty($base['host'])) {
+            return $node;
+        }
+        $bare = static function ($h) {
+            return (string) preg_replace('/^www\./', '', strtolower((string) $h));
+        };
+        $fix = static function ($value) use ($base, $bare) {
+            if (!is_string($value) || !preg_match('#^https?://#i', $value)) {
+                return $value;
+            }
+            $p = wp_parse_url($value);
+            if (empty($p['host']) || $bare($p['host']) !== $bare($base['host'])) {
+                return $value;
+            }
+            if (strtolower($p['host']) === strtolower($base['host']) && strtolower((string) ($p['scheme'] ?? '')) === strtolower((string) ($base['scheme'] ?? ''))) {
+                return $value;
+            }
+            return (string) preg_replace('#^https?://[^/?\#]+#i', $base['scheme'] . '://' . $base['host'] . (isset($base['port']) ? ':' . $base['port'] : ''), $value);
+        };
+        $type = isset($node['@type']) && is_string($node['@type']) ? $node['@type'] : $type;
+        foreach ($node as $k => $v) {
+            if (is_array($v)) {
+                $node[$k] = self::same_host($v, $home, is_int($k) ? '' : $type, 'target' === $k);
+            } elseif (($list_of_urls && is_int($k)) || in_array($k, ['@id', 'item', 'target', 'urlTemplate'], true) || ('url' === $k && 'ImageObject' !== $type)) {
+                $node[$k] = $fix($v);
+            }
+        }
+        return $node;
     }
 
     /* ═══════════════════════════ Fil d'Ariane ═══════════════════════════ */
@@ -556,9 +646,8 @@ final class GSB_Standalone
      * la page (mainEntityOfPage), l'organisation (publisher), l'image principale
      * et l'auteur.
      */
-    private static function article(WP_Post $post, string $canonical, array $primary, string $org_id, string $lang): array
+    private static function article(WP_Post $post, string $canonical, array $primary, string $org_id, string $lang, ?array $person): array
     {
-        $person  = self::person($post);
         $article = [
             '@type'            => 'Article',
             '@id'              => $canonical . '#article',
@@ -584,58 +673,7 @@ final class GSB_Standalone
         }
         $article['inLanguage'] = $lang;
 
-        return $person ? [$article, $person] : [$article];
-    }
-
-    /**
-     * Nœud Person de l'auteur d'un article, ou null sans nom publiable (voir
-     * person_name()) : l'article est alors signé par l'organisation. L'adresse
-     * de la page auteur n'est donnée que si cette page est indexable (réglage
-     * « pages auteurs en noindex » éteint).
-     */
-    private static function person(WP_Post $post): ?array
-    {
-        $user = get_userdata((int) $post->post_author);
-        $name = $user ? self::person_name($user) : '';
-        if ('' === $name) {
-            return null;
-        }
-        /* Même identifiant que Yoast : l'entité garde son @id après le changement d'extension. */
-        $person = ['@type' => 'Person', '@id' => home_url('/') . '#/schema/person/' . wp_hash($user->user_login . $user->ID), 'name' => $name];
-
-        $bio = self::plain($user->description);
-        if ('' !== $bio) {
-            $person['description'] = $bio;
-        }
-        $site = esc_url_raw((string) $user->user_url);
-        $host = static function (string $url): string {
-            return (string) preg_replace('/^www\./', '', Graphin_Identity_Scan::host($url));
-        };
-        if ('' !== $site && $host($site) !== $host(home_url('/'))) {
-            $person['sameAs'] = [$site];
-        }
-        if (!self::settings()['author_noindex']) {
-            $person['url'] = get_author_posts_url($user->ID);
-        }
-        return $person;
-    }
-
-    /**
-     * Nom publiable d'un auteur : nom affiché, sinon prénom et nom. Un nom qui
-     * reprend l'identifiant de connexion ou une adresse e-mail est écarté :
-     * comme le sitemap des auteurs, le graphe ne doit pas exposer les
-     * identifiants. Rend '' si aucun nom ne convient.
-     */
-    private static function person_name(WP_User $user): string
-    {
-        $hidden = [strtolower($user->user_login), strtolower($user->user_nicename)];
-        foreach ([$user->display_name, $user->first_name . ' ' . $user->last_name] as $name) {
-            $name = self::plain($name);
-            if ('' !== $name && !is_email($name) && !in_array(strtolower($name), $hidden, true)) {
-                return $name;
-            }
-        }
-        return '';
+        return $article;
     }
 
     /** Noms des termes d'un article, catégorie par défaut « Non classé » écartée. */
