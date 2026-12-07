@@ -4,6 +4,15 @@ Chaque nouvelle version s'ajoute en haut de ce fichier. Pour publier :
 changer le numéro dans l'en-tête du fichier principal (Version: et la constante),
 ajouter une entrée ici, puis Commit et Push dans GitHub Desktop.
 
+## 0.10.1 (2026-12-07)
+
+Mises à jour automatiques depuis les releases GitHub.
+
+- Nouvelle classe `includes/class-graphin-gh-updater.php`, la même que dans Graph'in Code, Object Cache, Mailer et WP Agent : l'extension propose ses nouvelles versions à WordPress, vérifie l'empreinte SHA-256 du zip avant de l'installer, et l'installe seule 24 h après la publication de la release.
+- Arrêt des installations automatiques : `define( 'GRAPHIN_AUTOUPDATE', false );` dans `wp-config.php`, ou le filtre `graphin_updater_auto`. Le bouton manuel reste disponible.
+- Aucun changement des balises, du graphe Schema ni de l'API REST.
+- Tests : `php tests/test-updater.php` (sans WordPress).
+
 ## 0.10.0 (2026-11-26)
 
 Auteur unique, profil Person complet, FAQPage dans le graphe, cohérence d'hôte et contrôle des blocs JSON-LD tiers. Cas de départ : un site client, où un seul expert doit signer toutes les pages et tous les articles. Tout ce qui est nouveau est éteint par défaut : sans réglage, le graphe Schema est le même qu'en 0.9.0 (vérifié par comparaison automatique des deux versions).
