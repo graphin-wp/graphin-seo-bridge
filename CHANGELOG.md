@@ -4,6 +4,13 @@ Chaque nouvelle version s'ajoute en haut de ce fichier. Pour publier :
 changer le numéro dans l'en-tête du fichier principal (Version: et la constante),
 ajouter une entrée ici, puis Commit et Push dans GitHub Desktop.
 
+## 0.10.2 (2026-12-10)
+
+Correction du canonical de l'accueil dans les langues autres que la langue par défaut.
+
+- Avec une page d'accueil statique traduite (Polylang, WPML), le canonical et `og:url` de l'accueil de chaque traduction pointaient vers l'accueil de la langue par défaut (`home_url('/')`). Ils utilisent maintenant le permalien de la page d'accueil de la langue en cours. Cas relevé sur loiresecrets.com : `/fr/accueil/` avait pour canonical `/`.
+- Accueil qui liste les articles : inchangé.
+
 ## 0.10.1 (2026-12-07)
 
 Mises à jour automatiques depuis les releases GitHub.
