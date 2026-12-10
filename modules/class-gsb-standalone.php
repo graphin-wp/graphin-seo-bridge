@@ -311,10 +311,13 @@ final class GSB_Standalone
         if (is_404() || is_search()) {
             return '';
         }
-        if (is_front_page()) {
+        $id = self::singular_id();
+        /* Page d'accueil statique : chaque langue (Polylang, WPML) a sa propre page,
+         * dont le permalien porte déjà la langue. home_url('/') renverrait l'accueil
+         * de la langue par défaut pour toutes les traductions. */
+        if (is_front_page() && !$id) {
             return home_url('/');
         }
-        $id = self::singular_id();
         if ($id) {
             $url = wp_get_canonical_url($id);
             $url = $url ? (string) $url : (string) get_permalink($id);

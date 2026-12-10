@@ -261,9 +261,14 @@ final class GSB_Meta
         if (is_front_page() || is_home()) {
             $data['title']       = $site_name;
             $data['description'] = self::clean_text(get_bloginfo('description'), self::DESC_MAX);
-            $data['url']         = is_home() && !is_front_page() && get_option('page_for_posts')
-                ? get_permalink((int) get_option('page_for_posts'))
-                : home_url('/');
+            if (is_home() && !is_front_page() && get_option('page_for_posts')) {
+                $data['url'] = get_permalink((int) get_option('page_for_posts'));
+            } elseif (is_front_page() && is_singular()) {
+                /* Accueil statique : le permalien porte la langue (Polylang, WPML). */
+                $data['url'] = (string) get_permalink((int) get_queried_object_id());
+            } else {
+                $data['url'] = home_url('/');
+            }
         } elseif (is_category() || is_tag() || is_tax()) {
             $term = get_queried_object();
             $data['title']       = single_term_title('', false);
